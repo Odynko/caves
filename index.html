@@ -9,27 +9,32 @@
   <body>
     <div id="canvas-root"></div>
 
-    <!-- Top Survival HUD -->
-    <header id="top-hud" class="hud-panel">
+    <!-- Minimal Always-Visible Vitals Only (Water + Food) -->
+    <div id="vitals-bar">
+      <span id="water-badge" class="pill water">💧 24h 00m</span>
+      <span id="food-badge" class="pill food">🍖 48h 00m</span>
+      <span id="crate-badge" class="crate-pill hidden">📦</span>
+    </div>
+
+    <!-- Single Minimal Menu Toggle + Auto-Hiding Drawer -->
+    <button id="btn-menu-toggle" class="menu-fab" aria-label="Menu">☰</button>
+    <aside id="menu-drawer" class="hud-panel collapsed">
       <div class="hud-row">
         <span id="era-badge" class="pill era">🪨 Pravek</span>
         <span id="char-badge" class="pill">Postava</span>
-        <span id="water-badge" class="pill water">💧 24h 00m</span>
-        <span id="food-badge" class="pill food">🍖 48h 00m</span>
         <span id="money-badge" class="pill money hidden">💵 $0</span>
         <button id="btn-evolve" class="hud-btn accent hidden">⚡ Postúpiť</button>
         <span id="evolve-hint" class="pill muted"></span>
+      </div>
+      <div id="inv-bar" class="hud-row hidden" style="margin-top:6px;">
+        <button id="btn-drink-inv" class="inv-btn" disabled>💧 0</button>
+        <button id="btn-eat-inv" class="inv-btn" disabled>🍖 0</button>
+      </div>
+      <div class="hud-row" style="margin-top:6px;">
         <button id="btn-history" class="hud-btn">📜</button>
         <button id="btn-auth" class="hud-btn">🔑</button>
       </div>
-    </header>
-
-    <!-- Backpack / Carrying bar -->
-    <div id="inv-bar" class="hud-panel hidden">
-      <button id="btn-drink-inv" class="inv-btn" disabled>💧 0</button>
-      <button id="btn-eat-inv" class="inv-btn" disabled>🍖 0</button>
-      <span id="crate-badge" class="crate-pill hidden">📦</span>
-    </div>
+    </aside>
 
     <!-- Context Interaction Banner -->
     <div id="context-banner" class="hidden">
@@ -37,8 +42,8 @@
       <div id="context-actions"></div>
     </div>
 
-    <!-- Courtyard Chat -->
-    <aside id="chat-box" class="hud-panel">
+    <!-- Courtyard Chat (starts collapsed to stay unobtrusive) -->
+    <aside id="chat-box" class="hud-panel collapsed">
       <div id="chat-toggle" class="chat-head">
         <span id="chat-title">Chat</span>
         <span id="online-count" class="chat-online">1 online</span>

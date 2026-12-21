@@ -252,7 +252,10 @@ export class SurvivalWorld {
     this.beacons = [];
     this.clouds = [];
     this.flames = [];
+    this.torchLights = [];
     this.ambientFlies = [];
+    this.dwellingsBySlot = new Map();
+    this.circleColliders = [];
   }
 
   buildEra(era, snapshot, myEmail) {
@@ -645,10 +648,29 @@ export class SurvivalWorld {
     this.zones = [];
     this.beacons = [];
     this.flames = [];
+    this.torchLights = [];
+    this.dwellingsBySlot = new Map();
+    this.circleColliders = [];
+
+    // Static courtyard obstacle colliders (oasis pond, trees, carcass, shop, depot, barrels)
+    if (this.era === 'prehistoric') {
+      this.circleColliders.push({ x: 0, z: 0, r: 3.9 }); // oasis pond water
+      this.circleColliders.push({ x: RESOURCE_POSITIONS['tree-1'].x, z: RESOURCE_POSITIONS['tree-1'].z, r: 0.7 });
+      this.circleColliders.push({ x: RESOURCE_POSITIONS['tree-2'].x, z: RESOURCE_POSITIONS['tree-2'].z, r: 0.7 });
+      this.circleColliders.push({ x: RESOURCE_POSITIONS['tree-3'].x, z: RESOURCE_POSITIONS['tree-3'].z, r: 0.7 });
+      this.circleColliders.push({ x: RESOURCE_POSITIONS['carcass-1'].x, z: RESOURCE_POSITIONS['carcass-1'].z, r: 1.0 });
+    } else {
+      this.circleColliders.push({ x: MODERN_ZONES.shop.x, z: MODERN_ZONES.shop.z, r: 2.35 });
+      this.circleColliders.push({ x: MODERN_ZONES.depot.x, z: MODERN_ZONES.depot.z, r: 1.25 });
+      for (const bid of ['barrel-1', 'barrel-2', 'barrel-3', 'barrel-4']) {
+        this.circleColliders.push({ x: RESOURCE_POSITIONS[bid].x, z: RESOURCE_POSITIONS[bid].z, r: 0.65 });
+      }
+    }
 
     const dwellingBySlot = new Map();
     for (const d of snapshot.dwellings || []) {
       dwellingBySlot.set(d.slotIndex, d);
+      this.dwellingsBySlot.set(d.slotIndex, d);
     }
 
     for (let slot = 0; slot < this.slotCount; slot++) {
@@ -698,63 +720,127 @@ export class SurvivalWorld {
         color: isMine ? 0x9b896e : 0x7c7165,
         roughness: 0.94
       });
-      const darkMat = new THREE.MeshStandardMaterial({ color: 0x110e0c, roughness: 1.0 });
+      const innerRockMat = new THREE.MeshStandardMaterial({
+        map: tex.rockTex,
+        bumpMap: tex.rockBump,
+        bumpScale: 0.28,
+        color: 0x6b5d4e,
+        roughness: 0.95
+      });
 
-      // Sculpted rocky cave mound & arch pillars
+      // Sculpted rocky cave mouth pillars & arch
       const leftPillar = new THREE.Mesh(new THREE.DodecahedronGeometry(1.55, 1), rockMat);
-      leftPillar.position.set(-1.95, 1.5, 0.3);
+      leftPillar.position.set(-2.05, 1.5, 0.35);
       leftPillar.scale.set(0.95, 1.45, 1.5);
       leftPillar.castShadow = true;
       leftPillar.receiveShadow = true;
       g.add(leftPillar);
 
       const rightPillar = new THREE.Mesh(new THREE.DodecahedronGeometry(1.55, 1), rockMat);
-      rightPillar.position.set(1.95, 1.5, 0.3);
+      rightPillar.position.set(2.05, 1.5, 0.35);
       rightPillar.scale.set(0.95, 1.45, 1.5);
       rightPillar.castShadow = true;
       rightPillar.receiveShadow = true;
       g.add(rightPillar);
 
-      const archTop = new THREE.Mesh(new THREE.DodecahedronGeometry(2.15, 1), rockMat);
-      archTop.position.set(0, 3.6, 0.0);
-      archTop.scale.set(1.45, 0.72, 1.5);
+      const archTop = new THREE.Mesh(new THREE.DodecahedronGeometry(2.2, 1), rockMat);
+      archTop.position.set(0, 3.65, 0.1);
+      archTop.scale.set(1.5, 0.72, 1.55);
       archTop.castShadow = true;
       archTop.receiveShadow = true;
       g.add(archTop);
 
-      const backDome = new THREE.Mesh(new THREE.SphereGeometry(3.2, 12, 10), rockMat);
-      backDome.position.set(0, 1.9, -1.7);
-      backDome.scale.set(1.15, 0.95, 1.0);
-      backDome.castShadow = true;
-      g.add(backDome);
+      // Hollow walkable cave interior (left wall, right wall, back wall, ceiling, floor)
+      const wallL = new THREE.Mesh(new THREE.BoxGeometry(0.45, 3.2, 4.4), innerRockMat);
+      wallL.position.set(-1.95, 1.6, -1.2);
+      wallL.receiveShadow = true;
+      g.add(wallL);
 
-      // Dark cave recess
-      const recess = new THREE.Mesh(new THREE.BoxGeometry(2.9, 2.7, 2.6), darkMat);
-      recess.position.set(0, 1.35, -0.35);
-      g.add(recess);
+      const wallR = new THREE.Mesh(new THREE.BoxGeometry(0.45, 3.2, 4.4), innerRockMat);
+      wallR.position.set(1.95, 1.6, -1.2);
+      wallR.receiveShadow = true;
+      g.add(wallR);
 
-      // Rolling boulder door: blocks entrance when sealed, rolled aside when open!
+      const wallBack = new THREE.Mesh(new THREE.BoxGeometry(4.3, 3.2, 0.5), innerRockMat);
+      wallBack.position.set(0, 1.6, -3.35);
+      wallBack.receiveShadow = true;
+      g.add(wallBack);
+
+      const ceiling = new THREE.Mesh(new THREE.BoxGeometry(4.3, 0.5, 4.5), innerRockMat);
+      ceiling.position.set(0, 3.25, -1.2);
+      g.add(ceiling);
+
+      const floor = new THREE.Mesh(
+        new THREE.PlaneGeometry(3.8, 4.4),
+        new THREE.MeshStandardMaterial({ map: tex.rockTex, color: 0x5c5044, roughness: 0.96 })
+      );
+      floor.rotation.x = -Math.PI / 2;
+      floor.position.set(0, 0.03, -1.2);
+      floor.receiveShadow = true;
+      g.add(floor);
+
+      // Rolling boulder door + glowing interior wall torch!
       if (occupant) {
         const boulder = new THREE.Mesh(
-          new THREE.DodecahedronGeometry(1.45, 1),
+          new THREE.DodecahedronGeometry(1.5, 1),
           new THREE.MeshStandardMaterial({
             map: tex.rockTex,
             bumpMap: tex.rockBump,
             bumpScale: 0.35,
-            color: isSealed ? 0x6f685f : 0x5c554d,
+            color: isSealed ? 0x766d62 : 0x5c554d,
             roughness: 0.95
           })
         );
-        boulder.scale.set(1.08, 0.95, 0.75);
-        boulder.position.set(isSealed ? 0 : 2.35, 1.22, isSealed ? 1.15 : 1.75);
+        boulder.scale.set(1.16, 1.0, 0.72);
+        boulder.position.set(isSealed ? 0 : 2.55, 1.28, isSealed ? 1.05 : 1.9);
         boulder.rotation.set(0.3, isSealed ? 0.2 : 1.3, 0.15);
         boulder.castShadow = true;
         boulder.receiveShadow = true;
         g.add(boulder);
 
-        // Warm flickering campfire beside entrance
+        // Interior wall torch (always illuminates sealed cave warmly!)
+        const torchG = new THREE.Group();
+        torchG.position.set(1.58, 1.65, -0.75);
+        const stick = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.04, 0.03, 0.65, 6),
+          new THREE.MeshStandardMaterial({ map: tex.barkTex, color: 0x4a2e18, roughness: 0.9 })
+        );
+        stick.rotation.z = 0.38;
+        torchG.add(stick);
+
+        const ember = new THREE.Mesh(
+          new THREE.SphereGeometry(0.075, 7, 7),
+          new THREE.MeshStandardMaterial({ color: 0xff6b00, emissive: 0xff4500, emissiveIntensity: 2.0 })
+        );
+        ember.position.set(-0.12, 0.28, 0);
+        torchG.add(ember);
+
+        const tFlame = new THREE.Mesh(
+          new THREE.ConeGeometry(0.095, 0.28, 6),
+          new THREE.MeshStandardMaterial({
+            color: 0xffc145,
+            emissive: 0xff7700,
+            emissiveIntensity: 2.4,
+            transparent: true,
+            opacity: 0.94
+          })
+        );
+        tFlame.position.set(-0.13, 0.44, 0);
+        torchG.add(tFlame);
+        this.flames.push(tFlame);
+
+        // Warm flickering torch point light inside the cave (especially for own cave or any occupied cave)
+        if (isMine || slotIndex < 8) {
+          const tLight = new THREE.PointLight(0xff9c3b, isMine ? 3.2 : 1.8, 9.0, 1.5);
+          tLight.position.set(-0.28, 0.48, 0);
+          torchG.add(tLight);
+          this.torchLights.push({ light: tLight, base: isMine ? 3.2 : 1.8, phase: slotIndex * 1.7 });
+        }
+        g.add(torchG);
+
+        // Warm flickering campfire outside entrance
         const fireG = new THREE.Group();
-        fireG.position.set(-1.35, 0, 2.15);
+        fireG.position.set(-1.55, 0, 2.25);
         const logMat = new THREE.MeshStandardMaterial({ map: tex.barkTex, color: 0x3f2818, roughness: 0.95 });
         for (let l = 0; l < 3; l++) {
           const log = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.65, 6), logMat);
@@ -779,22 +865,64 @@ export class SurvivalWorld {
         g.add(fireG);
       }
     } else {
-      // Modern brick & glass apartment bay
+      // Modern brick & glass apartment bay with hollow interior + warm interior light
       const wallMat = new THREE.MeshStandardMaterial({
         map: tex.brickTex,
         color: isMine ? 0xd8c3b2 : 0xc0b8b0,
         roughness: 0.78
       });
-      const bay = new THREE.Mesh(new THREE.BoxGeometry(5.6, 5.4, 3.8), wallMat);
-      bay.position.set(0, 2.7, -0.5);
-      bay.castShadow = true;
-      bay.receiveShadow = true;
-      g.add(bay);
+      const innerAptMat = new THREE.MeshStandardMaterial({ color: 0xe7dfd5, roughness: 0.85 });
 
-      // Concrete cornice & balcony ledge
+      // Front left & right facade walls leaving a real walk-in doorway
+      const frontL = new THREE.Mesh(new THREE.BoxGeometry(2.0, 5.4, 0.35), wallMat);
+      frontL.position.set(-1.85, 2.7, 1.3);
+      frontL.castShadow = true;
+      g.add(frontL);
+      const frontR = new THREE.Mesh(new THREE.BoxGeometry(2.0, 5.4, 0.35), wallMat);
+      frontR.position.set(1.85, 2.7, 1.3);
+      frontR.castShadow = true;
+      g.add(frontR);
+      const frontTop = new THREE.Mesh(new THREE.BoxGeometry(1.8, 2.85, 0.35), wallMat);
+      frontTop.position.set(0, 3.98, 1.3);
+      g.add(frontTop);
+
+      // Hollow apartment room walls, back, ceiling & floor
+      const aptL = new THREE.Mesh(new THREE.BoxGeometry(0.35, 5.4, 4.4), wallMat);
+      aptL.position.set(-2.65, 2.7, -0.8);
+      g.add(aptL);
+      const aptR = new THREE.Mesh(new THREE.BoxGeometry(0.35, 5.4, 4.4), wallMat);
+      aptR.position.set(2.65, 2.7, -0.8);
+      g.add(aptR);
+      const aptBack = new THREE.Mesh(new THREE.BoxGeometry(5.6, 5.4, 0.4), innerAptMat);
+      aptBack.position.set(0, 2.7, -3.1);
+      g.add(aptBack);
+      const aptCeil = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.35, 4.5), innerAptMat);
+      aptCeil.position.set(0, 3.05, -0.85);
+      g.add(aptCeil);
+      const aptFloor = new THREE.Mesh(
+        new THREE.PlaneGeometry(5.1, 4.4),
+        new THREE.MeshStandardMaterial({ color: 0x8d6e53, roughness: 0.78 })
+      );
+      aptFloor.rotation.x = -Math.PI / 2;
+      aptFloor.position.set(0, 0.03, -0.85);
+      g.add(aptFloor);
+
+      if (occupant && (isMine || slotIndex < 8)) {
+        const bulb = new THREE.Mesh(
+          new THREE.SphereGeometry(0.14, 8, 8),
+          new THREE.MeshStandardMaterial({ color: 0xfff8dc, emissive: 0xffd27d, emissiveIntensity: 2.0 })
+        );
+        bulb.position.set(0, 2.8, -0.9);
+        g.add(bulb);
+        const aptLight = new THREE.PointLight(0xffdfb0, isMine ? 2.8 : 1.5, 9.0, 1.5);
+        aptLight.position.set(0, 2.65, -0.9);
+        g.add(aptLight);
+      }
+
+      // Concrete cornice & roof
       const trimMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.7, metalness: 0.25 });
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(5.9, 0.35, 4.1), trimMat);
-      roof.position.set(0, 5.5, -0.45);
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(5.9, 0.35, 4.6), trimMat);
+      roof.position.set(0, 5.5, -0.85);
       g.add(roof);
 
       // Lit glass window on 2nd floor
@@ -808,7 +936,7 @@ export class SurvivalWorld {
           metalness: 0.45
         })
       );
-      win.position.set(0, 3.9, 1.4);
+      win.position.set(0, 3.9, 1.5);
       g.add(win);
 
       // Apartment steel door (closed when sealed, swung open when unsealed)
@@ -816,11 +944,11 @@ export class SurvivalWorld {
         new THREE.BoxGeometry(1.75, 2.55, 0.18),
         new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 })
       );
-      doorFrame.position.set(0, 1.28, 1.42);
+      doorFrame.position.set(0, 1.28, 1.48);
       g.add(doorFrame);
 
       const doorPivot = new THREE.Group();
-      doorPivot.position.set(-0.78, 1.25, 1.5);
+      doorPivot.position.set(-0.78, 1.25, 1.54);
       doorPivot.rotation.y = occupant && !isSealed ? -1.25 : 0;
       const doorPanel = new THREE.Mesh(
         new THREE.BoxGeometry(1.56, 2.38, 0.1),
@@ -865,15 +993,15 @@ export class SurvivalWorld {
         this.beacons.push(beacon);
       }
 
-      // Interactive zone at dwelling entrance
+      // Interactive zone centered at cave mouth so it's reachable both inside & outside!
       this.zones.push({
         id: `dwelling-${slotIndex}`,
         type: 'dwelling',
         dwelling: occupant,
         isMine,
-        x: pos.doorX,
-        z: pos.doorZ,
-        radius: 4.5
+        x: Math.cos(pos.angle) * (r + 0.3),
+        z: Math.sin(pos.angle) * (r + 0.3),
+        radius: 4.8
       });
     }
 
@@ -1005,6 +1133,90 @@ export class SurvivalWorld {
     this.dynamicGroup.add(g);
   }
 
+  isWalkable(x, z, oldX, oldZ, playerRadius = 0.46) {
+    const R = this.courtyardRadius;
+    const dist = Math.hypot(x, z);
+
+    // 1. Courtyard object circle colliders
+    for (const c of this.circleColliders) {
+      if (Math.hypot(x - c.x, z - c.z) < c.r + playerRadius) {
+        return false;
+      }
+    }
+
+    // 2. Open courtyard interior (clear of perimeter walls)
+    const wallInnerR = R - 0.55;
+    if (dist <= wallInnerR) {
+      // Check if we were inside a sealed cave trying to walk out through the boulder
+      const oldDist = Math.hypot(oldX, oldZ);
+      if (oldDist > wallInnerR) {
+        const ang = ((Math.atan2(oldZ, oldX) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+        const slot = Math.round((ang / (Math.PI * 2)) * this.slotCount) % this.slotCount;
+        const occ = this.dwellingsBySlot.get(slot);
+        if (occ?.caveSealed) return false;
+      }
+      return true;
+    }
+
+    // 3. Perimeter wall / inside cave or apartment
+    const ang = ((Math.atan2(z, x) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+    const slot = Math.round((ang / (Math.PI * 2)) * this.slotCount) % this.slotCount;
+    const occ = this.dwellingsBySlot.get(slot);
+    if (!occ) return false; // unoccupied rock/building wall is solid!
+
+    // Transform point into dwelling-local coordinates (origin at R+1.5, +Z toward courtyard, -Z deeper inside)
+    const slotAngle = (slot / this.slotCount) * Math.PI * 2;
+    const cx = Math.cos(slotAngle) * (R + 1.5);
+    const cz = Math.sin(slotAngle) * (R + 1.5);
+    const dx = x - cx;
+    const dz = z - cz;
+    // Outward radial unit vector (from center to cave back) is (cos, sin), so localZ (toward courtyard) = -(dx*cos + dz*sin)
+    const cosA = Math.cos(slotAngle);
+    const sinA = Math.sin(slotAngle);
+    const localZ = -(dx * cosA + dz * sinA);
+    const localX = -dx * sinA + dz * cosA;
+
+    const halfWidth = this.era === 'modern' ? 1.85 : 1.25;
+    const backLimit = this.era === 'modern' ? -2.45 : -2.6;
+    if (Math.abs(localX) > halfWidth || localZ < backLimit) return false;
+
+    // Narrower doorway width right at the mouth
+    if (localZ > 0.35 && Math.abs(localX) > (this.era === 'modern' ? 0.72 : 1.1)) return false;
+
+    // Solid boulder / locked door check when cave is sealed!
+    if (occ.caveSealed) {
+      const oldDx = oldX - cx;
+      const oldDz = oldZ - cz;
+      const oldLocalZ = -(oldDx * cosA + oldDz * sinA);
+      const sealZ = this.era === 'modern' ? 1.35 : 0.95;
+      // Block crossing the boulder/door plane OR standing inside the boulder volume
+      if (localZ > sealZ - 0.55 && localZ < sealZ + 0.65) return false;
+      if ((oldLocalZ <= sealZ && localZ > sealZ) || (oldLocalZ >= sealZ && localZ < sealZ)) return false;
+    }
+
+    return true;
+  }
+
+  resolveMovement(oldX, oldZ, newX, newZ, playerRadius = 0.46, isSpectator = false) {
+    if (isSpectator) {
+      const d = Math.hypot(newX, newZ);
+      const maxR = this.courtyardRadius + 2.8;
+      if (d <= maxR) return { x: newX, z: newZ };
+      return { x: (newX / d) * maxR, z: (newZ / d) * maxR };
+    }
+    if (this.isWalkable(newX, newZ, oldX, oldZ, playerRadius)) {
+      return { x: newX, z: newZ };
+    }
+    // Smooth wall sliding along X or Z independently
+    if (this.isWalkable(newX, oldZ, oldX, oldZ, playerRadius)) {
+      return { x: newX, z: oldZ };
+    }
+    if (this.isWalkable(oldX, newZ, oldX, oldZ, playerRadius)) {
+      return { x: oldX, z: newZ };
+    }
+    return { x: oldX, z: oldZ };
+  }
+
   findNearestZone(px, pz) {
     let best = null;
     let bestD = Infinity;
@@ -1034,6 +1246,9 @@ export class SurvivalWorld {
       const f = this.flames[i];
       const flicker = 0.85 + Math.sin(t * 14 + i * 2.3) * 0.22;
       f.scale.set(1, flicker, 1);
+    }
+    for (const tl of this.torchLights) {
+      tl.light.intensity = tl.base * (0.88 + Math.sin(t * 11.5 + tl.phase) * 0.14 + Math.sin(t * 23 + tl.phase) * 0.06);
     }
     for (const af of this.ambientFlies) {
       const a = t * 3.8 + af.phase;

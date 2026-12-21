@@ -184,6 +184,32 @@ const elContextActions = document.getElementById('context-actions');
 const elChatBox = document.getElementById('chat-box');
 const elChatMessages = document.getElementById('chat-messages');
 const elChatInput = document.getElementById('chat-input');
+const btnMenuToggle = document.getElementById('btn-menu-toggle');
+const elMenuDrawer = document.getElementById('menu-drawer');
+
+let menuAutoHideTimer = null;
+function scheduleMenuAutoHide() {
+  clearTimeout(menuAutoHideTimer);
+  menuAutoHideTimer = setTimeout(() => {
+    elMenuDrawer?.classList.add('collapsed');
+  }, 7000);
+}
+btnMenuToggle?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const isCollapsed = elMenuDrawer.classList.toggle('collapsed');
+  if (!isCollapsed) scheduleMenuAutoHide();
+});
+elMenuDrawer?.addEventListener('pointerdown', scheduleMenuAutoHide);
+
+let chatAutoHideTimer = null;
+function scheduleChatAutoHide() {
+  clearTimeout(chatAutoHideTimer);
+  chatAutoHideTimer = setTimeout(() => {
+    if (document.activeElement !== elChatInput) {
+      elChatBox?.classList.add('collapsed');
+    }
+  }, 8000);
+}
 const elOnlineCount = document.getElementById('online-count');
 
 // Localize static UI labels
@@ -781,7 +807,8 @@ document.getElementById('btn-trade-send').addEventListener('click', async () => 
 });
 
 document.getElementById('chat-toggle').addEventListener('click', () => {
-  elChatBox.classList.toggle('collapsed');
+  const collapsed = elChatBox.classList.toggle('collapsed');
+  if (!collapsed) scheduleChatAutoHide();
 });
 
 document.getElementById('chat-form').addEventListener('submit', (e) => {
@@ -790,6 +817,7 @@ document.getElementById('chat-form').addEventListener('submit', (e) => {
   if (!text) return;
   mp.sendChat(text);
   elChatInput.value = '';
+  scheduleChatAutoHide();
 });
 
 // ---------- Multiplayer Client ----------
@@ -1048,16 +1076,11 @@ function animate(now) {
     } else {
       player.y = 1.68;
     }
-    // Keep player inside dynamically expanding courtyard + caves perimeter
-    const dist = Math.hypot(nx, nz);
-    const maxR = world.courtyardRadius + 3.2;
-    if (dist <= maxR) {
-      player.x = nx;
-      player.z = nz;
-    } else {
-      player.x = (nx / dist) * maxR;
-      player.z = (nz / dist) * maxR;
-    }
+    // Solid wall, boulder & courtyard object collision with smooth wall-sliding!
+    const resolved = world.resolveMovement(player.x, player.z, nx, nz, 0.46, isSpectator);
+    player.x = resolved.x;
+    player.z = resolved.z;
+    const dist = Math.hypot(player.x, player.z);
 
     // Leaving your own cave into the courtyard automatically pushes the boulder open
     if (!isSpectator && currentUser?.character?.caveSealed && dist < world.courtyardRadius - 3.6 && !autoUnsealPending) {
