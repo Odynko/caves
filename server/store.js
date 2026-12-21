@@ -21,7 +21,7 @@ export const SHOP_PRICES = {
   food: 10
 };
 export const JOB_PAY_PER_CRATE = 4;
-export const MAX_INV_EACH = 4;
+export const MAX_INV_TOTAL = 2;
 
 const DEFAULT_RESOURCES = [
   // Prehistoric courtyard scarce resources (1A)
@@ -279,11 +279,11 @@ export class SurvivalStore {
 
     const c = user.character;
     if (mode === 'pack') {
+      const totalInv = (c.waterInv || 0) + (c.foodInv || 0);
+      if (totalInv >= MAX_INV_TOTAL) return { error: 'inventory_full' };
       if (node.kind === 'water') {
-        if ((c.waterInv || 0) >= MAX_INV_EACH) return { error: 'inventory_full' };
         c.waterInv = (c.waterInv || 0) + 1;
       } else {
-        if ((c.foodInv || 0) >= MAX_INV_EACH) return { error: 'inventory_full' };
         c.foodInv = (c.foodInv || 0) + 1;
       }
     } else {
@@ -363,11 +363,11 @@ export class SurvivalStore {
     if ((c.money || 0) < price) return { error: 'not_enough_money' };
 
     if (mode === 'pack') {
+      const totalInv = (c.waterInv || 0) + (c.foodInv || 0);
+      if (totalInv >= MAX_INV_TOTAL) return { error: 'inventory_full' };
       if (itemType === 'water') {
-        if ((c.waterInv || 0) >= MAX_INV_EACH) return { error: 'inventory_full' };
         c.waterInv = (c.waterInv || 0) + 1;
       } else {
-        if ((c.foodInv || 0) >= MAX_INV_EACH) return { error: 'inventory_full' };
         c.foodInv = (c.foodInv || 0) + 1;
       }
     } else {
@@ -461,7 +461,7 @@ export class SurvivalStore {
     if ((sc.waterInv || 0) < w || (sc.foodInv || 0) < f || (sc.money || 0) < m) {
       return { error: 'insufficient_items' };
     }
-    if ((rc.waterInv || 0) + w > MAX_INV_EACH || (rc.foodInv || 0) + f > MAX_INV_EACH) {
+    if ((rc.waterInv || 0) + (rc.foodInv || 0) + w + f > MAX_INV_TOTAL) {
       return { error: 'target_inventory_full' };
     }
 

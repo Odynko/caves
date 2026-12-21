@@ -730,15 +730,15 @@ export class SurvivalWorld {
 
       // Sculpted rocky cave mouth pillars & arch
       const leftPillar = new THREE.Mesh(new THREE.DodecahedronGeometry(1.55, 1), rockMat);
-      leftPillar.position.set(-2.05, 1.5, 0.35);
-      leftPillar.scale.set(0.95, 1.45, 1.5);
+      leftPillar.position.set(-2.15, 1.5, 0.35);
+      leftPillar.scale.set(0.82, 1.45, 1.25);
       leftPillar.castShadow = true;
       leftPillar.receiveShadow = true;
       g.add(leftPillar);
 
       const rightPillar = new THREE.Mesh(new THREE.DodecahedronGeometry(1.55, 1), rockMat);
-      rightPillar.position.set(2.05, 1.5, 0.35);
-      rightPillar.scale.set(0.95, 1.45, 1.5);
+      rightPillar.position.set(2.15, 1.5, 0.35);
+      rightPillar.scale.set(0.82, 1.45, 1.25);
       rightPillar.castShadow = true;
       rightPillar.receiveShadow = true;
       g.add(rightPillar);
@@ -1144,10 +1144,10 @@ export class SurvivalWorld {
       }
     }
 
-    // 2. Open courtyard interior (clear of perimeter walls)
-    const wallInnerR = R - 0.55;
+    // 2. Open courtyard interior (strictly clear of all protruding cave entrance pillars & apartment front walls)
+    const wallInnerR = R - 1.55;
     if (dist <= wallInnerR) {
-      // Check if we were inside a sealed cave trying to walk out through the boulder
+      // Check if we were inside a sealed cave trying to jump out through the boulder
       const oldDist = Math.hypot(oldX, oldZ);
       if (oldDist > wallInnerR) {
         const ang = ((Math.atan2(oldZ, oldX) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
@@ -1158,11 +1158,10 @@ export class SurvivalWorld {
       return true;
     }
 
-    // 3. Perimeter wall / inside cave or apartment
+    // 3. Perimeter wall, entrance jambs/pillars, doorway & cave/apartment interior
     const ang = ((Math.atan2(z, x) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
     const slot = Math.round((ang / (Math.PI * 2)) * this.slotCount) % this.slotCount;
     const occ = this.dwellingsBySlot.get(slot);
-    if (!occ) return false; // unoccupied rock/building wall is solid!
 
     // Transform point into dwelling-local coordinates (origin at R+1.5, +Z toward courtyard, -Z deeper inside)
     const slotAngle = (slot / this.slotCount) * Math.PI * 2;
@@ -1176,21 +1175,41 @@ export class SurvivalWorld {
     const localZ = -(dx * cosA + dz * sinA);
     const localX = -dx * sinA + dz * cosA;
 
-    const halfWidth = this.era === 'modern' ? 1.85 : 1.25;
-    const backLimit = this.era === 'modern' ? -2.45 : -2.6;
-    if (Math.abs(localX) > halfWidth || localZ < backLimit) return false;
+    const oldDx = oldX - cx;
+    const oldDz = oldZ - cz;
+    const oldLocalZ = -(oldDx * cosA + oldDz * sinA);
 
-    // Narrower doorway width right at the mouth
-    if (localZ > 0.35 && Math.abs(localX) > (this.era === 'modern' ? 0.72 : 1.1)) return false;
+    const frontOuterZ = this.era === 'modern' ? 1.92 : 2.55;
+    const frontInnerZ = this.era === 'modern' ? 0.68 : -0.15;
+    const doorHalfW = this.era === 'modern' ? 0.50 : 0.72;
+
+    // Strictly outside the dwelling front wall/pillars (still in courtyard)
+    if (localZ > frontOuterZ) return true;
+
+    // Unoccupied rock cliff / apartment facade is completely solid
+    if (!occ) return false;
+
+    // Solid left & right entrance walls / rocky cave mouth pillars
+    if (localZ >= frontInnerZ && Math.abs(localX) > doorHalfW) return false;
+
+    // Prevent tunneling straight through the front entrance wall in one step
+    if (
+      Math.abs(localX) > doorHalfW &&
+      ((oldLocalZ > frontOuterZ && localZ < frontInnerZ) ||
+        (oldLocalZ < frontInnerZ && localZ > frontOuterZ))
+    ) {
+      return false;
+    }
+
+    // Interior side walls & back wall
+    const halfWidth = this.era === 'modern' ? 1.80 : 1.32;
+    const backLimit = this.era === 'modern' ? -2.45 : -2.55;
+    if (Math.abs(localX) > halfWidth || localZ < backLimit) return false;
 
     // Solid boulder / locked door check when cave is sealed!
     if (occ.caveSealed) {
-      const oldDx = oldX - cx;
-      const oldDz = oldZ - cz;
-      const oldLocalZ = -(oldDx * cosA + oldDz * sinA);
-      const sealZ = this.era === 'modern' ? 1.35 : 0.95;
-      // Block crossing the boulder/door plane OR standing inside the boulder volume
-      if (localZ > sealZ - 0.55 && localZ < sealZ + 0.65) return false;
+      const sealZ = this.era === 'modern' ? 1.35 : 1.05;
+      if (localZ > sealZ - 0.75 && localZ < sealZ + 0.85) return false;
       if ((oldLocalZ <= sealZ && localZ > sealZ) || (oldLocalZ >= sealZ && localZ < sealZ)) return false;
     }
 
