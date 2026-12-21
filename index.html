@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="sk">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Caves — 3D Survival</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="canvas-root"></div>
+
+    <!-- Top Survival HUD -->
+    <header id="top-hud" class="hud-panel">
+      <div class="hud-row">
+        <span id="era-badge" class="pill era">🪨 Pravek</span>
+        <span id="char-badge" class="pill">Postava</span>
+        <span id="water-badge" class="pill water">💧 24h 00m</span>
+        <span id="food-badge" class="pill food">🍖 48h 00m</span>
+        <span id="money-badge" class="pill money hidden">💵 $0</span>
+        <button id="btn-evolve" class="hud-btn accent hidden">⚡ Postúpiť</button>
+        <span id="evolve-hint" class="pill muted"></span>
+        <button id="btn-history" class="hud-btn">📜</button>
+        <button id="btn-auth" class="hud-btn">🔑</button>
+      </div>
+    </header>
+
+    <!-- Backpack / Carrying bar -->
+    <div id="inv-bar" class="hud-panel hidden">
+      <button id="btn-drink-inv" class="inv-btn" disabled>💧 0</button>
+      <button id="btn-eat-inv" class="inv-btn" disabled>🍖 0</button>
+      <span id="crate-badge" class="crate-pill hidden">📦</span>
+    </div>
+
+    <!-- Context Interaction Banner -->
+    <div id="context-banner" class="hidden">
+      <div id="context-text"></div>
+      <div id="context-actions"></div>
+    </div>
+
+    <!-- Courtyard Chat -->
+    <aside id="chat-box" class="hud-panel">
+      <div id="chat-toggle" class="chat-head">
+        <span id="chat-title">Chat</span>
+        <span id="online-count" class="chat-online">1 online</span>
+      </div>
+      <div id="chat-body">
+        <div id="chat-messages"></div>
+        <form id="chat-form">
+          <input id="chat-input" type="text" maxlength="160" autocomplete="off" />
+          <button type="submit">→</button>
+        </form>
+      </div>
+    </aside>
+
+    <!-- Mobile Virtual Joystick -->
+    <div id="joystick-zone">
+      <div id="joystick-base">
+        <div id="joystick-knob"></div>
+      </div>
+    </div>
+
+    <!-- Login Modal -->
+    <div id="modal-auth" class="modal hidden">
+      <div class="modal-card">
+        <div class="modal-head">
+          <h2 id="auth-title">Vitaj v Caves</h2>
+          <button class="modal-close" data-close="modal-auth">✕</button>
+        </div>
+        <p id="auth-sub" class="modal-sub"></p>
+        <div id="auth-logged-out">
+          <label id="lbl-email" for="input-email"></label>
+          <input id="input-email" type="email" autocomplete="email" />
+          <button id="btn-send-code" class="primary-btn" style="width:100%;margin-top:8px;"></button>
+          <div id="code-step" class="hidden" style="margin-top:12px;">
+            <input id="input-code" type="text" inputmode="numeric" maxlength="6" />
+            <button id="btn-verify-code" class="primary-btn" style="width:100%;margin-top:8px;"></button>
+          </div>
+          <p id="auth-feedback" class="feedback"></p>
+        </div>
+        <div id="auth-logged-in" class="hidden">
+          <p id="auth-user-info" class="modal-sub"></p>
+          <button id="btn-logout" class="danger-btn" style="width:100%;"></button>
+        </div>
+      </div>
+    </div>
+
+    <!-- New Life Modal -->
+    <div id="modal-new-life" class="modal hidden">
+      <div class="modal-card">
+        <div class="modal-head">
+          <h2 id="new-life-title">Založ novú postavu</h2>
+        </div>
+        <div id="death-summary" class="death-box hidden"></div>
+        <p id="new-life-sub" class="modal-sub"></p>
+        <label id="lbl-char-name" for="input-char-name"></label>
+        <input id="input-char-name" type="text" maxlength="28" />
+        <button id="btn-create-char" class="primary-btn" style="width:100%;margin-top:10px;"></button>
+        <p id="new-life-feedback" class="feedback"></p>
+      </div>
+    </div>
+
+    <!-- Life History Modal -->
+    <div id="modal-history" class="modal hidden">
+      <div class="modal-card">
+        <div class="modal-head">
+          <h2 id="history-title">📜 História životov</h2>
+          <button class="modal-close" data-close="modal-history">✕</button>
+        </div>
+        <div id="history-current" class="history-current hidden"></div>
+        <div id="history-list" class="history-list"></div>
+      </div>
+    </div>
+
+    <!-- Trade / Gift Modal -->
+    <div id="modal-trade" class="modal hidden">
+      <div class="modal-card">
+        <div class="modal-head">
+          <h2 id="trade-title">🤝 Darovať / Obchodovať</h2>
+          <button class="modal-close" data-close="modal-trade">✕</button>
+        </div>
+        <label id="lbl-trade-water" for="trade-water"></label>
+        <input id="trade-water" type="number" min="0" max="4" value="0" />
+        <label id="lbl-trade-food" for="trade-food" style="margin-top:8px;"></label>
+        <input id="trade-food" type="number" min="0" max="4" value="0" />
+        <div id="trade-money-wrap">
+          <label id="lbl-trade-money" for="trade-money" style="margin-top:8px;"></label>
+          <input id="trade-money" type="number" min="0" value="0" />
+        </div>
+        <button id="btn-trade-send" class="primary-btn" style="width:100%;margin-top:12px;"></button>
+        <p id="trade-feedback" class="feedback"></p>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
