@@ -6,7 +6,15 @@ export const WATER_DEADLINE_MS = 24 * 60 * 60 * 1000; // 24 hours
 export const FOOD_DEADLINE_MS = 48 * 60 * 60 * 1000;  // 48 hours
 export const SESSION_TTL_MS = 5 * 60 * 60 * 1000;     // 5 hours
 export const EVOLVE_DAYS = Math.max(1, Number(process.env.EVOLVE_DAYS) || 7);
-export const MAX_SLOTS = 24;
+export const MIN_RING_SLOTS = 8;
+export const SLOT_ARC_METERS = 6.8;
+
+export function computeRingMetrics(dwellings = []) {
+  const maxSlot = dwellings.reduce((m, d) => Math.max(m, Number(d.slotIndex) || 0), -1);
+  const slotCount = Math.max(MIN_RING_SLOTS, dwellings.length + 3, maxSlot + 2);
+  const courtyardRadius = Math.max(17, Number(((slotCount * SLOT_ARC_METERS) / (2 * Math.PI)).toFixed(2)));
+  return { slotCount, courtyardRadius };
+}
 
 export const SHOP_PRICES = {
   water: 5,
@@ -80,10 +88,9 @@ export class SurvivalStore {
 
   allocateSlot() {
     const used = new Set(Object.values(this.db.users).map((u) => u.slotIndex));
-    for (let i = 0; i < MAX_SLOTS; i++) {
-      if (!used.has(i)) return i;
-    }
-    return Object.keys(this.db.users).length % MAX_SLOTS;
+    let i = 0;
+    while (used.has(i)) i++;
+    return i;
   }
 
   ensureUser(email) {
@@ -187,7 +194,9 @@ export class SurvivalStore {
       cratesDelivered: 0,
       lastJobAt: 0,
       rescuesReceived: 0,
-      rescuesGiven: 0
+      rescuesGiven: 0,
+      caveSealed: true,
+      kills: 0
     };
     this.save();
     return { ok: true, character: this.getCharacterVitals(user.character, now) };
@@ -472,6 +481,66 @@ export class SurvivalStore {
     };
   }
 
+  setCaveSealed(email, sealed) {
+    const now = Date.now();
+    const user = this.db.users[this.normalizeEmail(email)];
+    if (!user || !user.character) return { error: 'no_living_character' };
+    if (this.checkUserDeath(user, now)) {
+      this.save();
+      return { error: 'character_died' };
+    }
+    user.character.caveSealed = Boolean(sealed);
+    this.save();
+    return { ok: true, sealed: user.character.caveSealed, character: this.getCharacterVitals(user.character, now) };
+  }
+
+  killPlayer(killerEmail, targetEmail) {
+    const now = Date.now();
+    const killer = this.db.users[this.normalizeEmail(killerEmail)];
+    const target = this.db.users[this.normalizeEmail(targetEmail)];
+    if (!killer || !killer.character) return { error: 'no_living_character' };
+    if (!target || !target.character) return { error: 'target_not_alive' };
+    if (killer.email === target.email) return { error: 'cannot_kill_self' };
+    if (this.checkUserDeath(killer, now)) {
+      this.save();
+      return { error: 'character_died' };
+    }
+    if (this.checkUserDeath(target, now)) {
+      this.save();
+      return { error: 'target_not_alive' };
+    }
+    if (killer.character.era !== target.character.era) return { error: 'different_era' };
+    if (target.character.caveSealed) return { error: 'cave_sealed' };
+
+    const tc = target.character;
+    const daysSurvived = +Math.max(0, (now - tc.bornAt) / (24 * 60 * 60 * 1000)).toFixed(2);
+    const record = {
+      id: tc.id,
+      name: tc.name,
+      eraReached: tc.era,
+      fellFromModern: tc.era === 'modern',
+      bornAt: tc.bornAt,
+      diedAt: now,
+      daysSurvived,
+      causeOfDeath: 'killed',
+      killedBy: killer.character.name,
+      rescuesReceived: tc.rescuesReceived || 0,
+      rescuesGiven: tc.rescuesGiven || 0,
+      cratesDelivered: tc.cratesDelivered || 0
+    };
+    target.lifeHistory = target.lifeHistory || [];
+    target.lifeHistory.unshift(record);
+    target.character = null;
+    killer.character.kills = (killer.character.kills || 0) + 1;
+    this.save();
+    return {
+      ok: true,
+      killerCharacter: this.getCharacterVitals(killer.character, now),
+      victimEmail: target.email,
+      record
+    };
+  }
+
   getCourtyardSnapshot(era = 'prehistoric', now = Date.now()) {
     this.regenResources(now);
     const resources = Object.values(this.db.resources)
@@ -494,10 +563,20 @@ export class SurvivalStore {
         waterLeftMs: v.waterLeftMs,
         foodLeftMs: v.foodLeftMs,
         status: v.status,
+        caveSealed: Boolean(v.caveSealed),
         rescuesReceived: v.rescuesReceived || 0
       });
     }
 
-    return { era, resources, dwellings, serverTime: now, evolveDaysRequired: EVOLVE_DAYS };
+    const { slotCount, courtyardRadius } = computeRingMetrics(dwellings);
+    return {
+      era,
+      resources,
+      dwellings,
+      slotCount,
+      courtyardRadius,
+      serverTime: now,
+      evolveDaysRequired: EVOLVE_DAYS
+    };
   }
 }

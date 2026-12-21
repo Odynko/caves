@@ -49,6 +49,10 @@ export const apiRescue = (targetEmail, itemType) =>
   apiFetch('/api/action/rescue', { method: 'POST', body: JSON.stringify({ targetEmail, itemType }) });
 export const apiTrade = (targetEmail, payload) =>
   apiFetch('/api/action/trade', { method: 'POST', body: JSON.stringify({ targetEmail, ...payload }) });
+export const apiSetSeal = (sealed) =>
+  apiFetch('/api/action/seal', { method: 'POST', body: JSON.stringify({ sealed: Boolean(sealed) }) });
+export const apiKillPlayer = (targetEmail) =>
+  apiFetch('/api/action/kill', { method: 'POST', body: JSON.stringify({ targetEmail }) });
 
 export class MultiplayerClient {
   constructor(handlers = {}) {
@@ -116,8 +120,8 @@ export class MultiplayerClient {
     this.send(this.lastHello);
   }
 
-  sendMove(x, z, yaw) {
-    this.send({ type: 'move', x: +x.toFixed(2), z: +z.toFixed(2), yaw: +yaw.toFixed(2) });
+  sendMove(x, z, yaw, y = 0) {
+    this.send({ type: 'move', x: +x.toFixed(2), y: +y.toFixed(2), z: +z.toFixed(2), yaw: +yaw.toFixed(2) });
   }
 
   sendChat(text) {

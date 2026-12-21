@@ -1,14 +1,18 @@
 import * as THREE from 'three';
 
-export const COURTYARD_RADIUS = 25;
-export const MAX_SLOTS = 24;
+export const DEFAULT_SLOTS = 8;
+export const DEFAULT_RADIUS = 17;
 
-export function getSlotPosition(slotIndex) {
-  const angle = ((slotIndex % MAX_SLOTS) / MAX_SLOTS) * Math.PI * 2;
-  const doorR = COURTYARD_RADIUS - 1.5;
-  const insideR = COURTYARD_RADIUS + 2.4;
+export function getSlotPosition(slotIndex, slotCount = DEFAULT_SLOTS, courtyardRadius = DEFAULT_RADIUS) {
+  const n = Math.max(DEFAULT_SLOTS, Number(slotCount) || DEFAULT_SLOTS);
+  const r = Math.max(DEFAULT_RADIUS, Number(courtyardRadius) || DEFAULT_RADIUS);
+  const angle = ((slotIndex % n) / n) * Math.PI * 2;
+  const doorR = r - 1.6;
+  const insideR = r + 2.4;
   return {
     angle,
+    courtyardRadius: r,
+    slotCount: n,
     doorX: Math.cos(angle) * doorR,
     doorZ: Math.sin(angle) * doorR,
     insideX: Math.cos(angle) * insideR,
@@ -20,24 +24,194 @@ export function getSlotPosition(slotIndex) {
 
 export const RESOURCE_POSITIONS = {
   // Prehistoric
-  oasis: { x: 0, z: 0, radius: 4.8 },
-  'tree-1': { x: 0, z: -13, radius: 3.4 },
-  'tree-2': { x: 12, z: 5, radius: 3.4 },
-  'tree-3': { x: -12, z: -4, radius: 3.4 },
-  'carcass-1': { x: -9, z: 11, radius: 3.4 },
+  oasis: { x: 0, z: 0, radius: 4.9 },
+  'tree-1': { x: 0, z: -10.5, radius: 3.4 },
+  'tree-2': { x: 10, z: 4.5, radius: 3.4 },
+  'tree-3': { x: -10, z: -3.5, radius: 3.4 },
+  'carcass-1': { x: -7.5, z: 9, radius: 3.4 },
 
   // Modern
-  'barrel-1': { x: -11, z: -11, radius: 2.8 },
-  'barrel-2': { x: 11, z: -11, radius: 2.8 },
-  'barrel-3': { x: -11, z: 11, radius: 2.8 },
-  'barrel-4': { x: 11, z: 11, radius: 2.8 }
+  'barrel-1': { x: -9.5, z: -9.5, radius: 2.8 },
+  'barrel-2': { x: 9.5, z: -9.5, radius: 2.8 },
+  'barrel-3': { x: -9.5, z: 9.5, radius: 2.8 },
+  'barrel-4': { x: 9.5, z: 9.5, radius: 2.8 }
 };
 
 export const MODERN_ZONES = {
-  shop: { x: 0, z: -12, radius: 3.8 },
-  depot: { x: -12, z: 1, radius: 3.5 },
-  dropoff: { x: 12, z: 1, radius: 3.5 }
+  shop: { x: 0, z: -10.5, radius: 3.8 },
+  depot: { x: -10.5, z: 1, radius: 3.5 },
+  dropoff: { x: 10.5, z: 1, radius: 3.5 }
 };
+
+// ---------- Procedural Realistic Textures (cached once) ----------
+let _texCache = null;
+
+function makeCanvasTex(size, drawFn, repeat = 1, isColor = true) {
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  drawFn(c.getContext('2d'), size);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeat, repeat);
+  if (isColor) tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function getTextures() {
+  if (_texCache) return _texCache;
+
+  // Stratified canyon rock
+  const rockTex = makeCanvasTex(256, (ctx, s) => {
+    ctx.fillStyle = '#6f655a';
+    ctx.fillRect(0, 0, s, s);
+    for (let y = 0; y < s; y += 6) {
+      const shade = 88 + Math.floor(Math.sin(y * 0.14) * 16 + (Math.random() - 0.5) * 20);
+      ctx.fillStyle = `rgb(${shade + 12}, ${shade + 4}, ${shade - 6})`;
+      ctx.fillRect(0, y, s, 6);
+    }
+    for (let i = 0; i < 900; i++) {
+      const x = Math.random() * s;
+      const y = Math.random() * s;
+      const w = 2 + Math.random() * 14;
+      const h = 1 + Math.random() * 4;
+      const dark = Math.random() > 0.45;
+      ctx.fillStyle = dark ? 'rgba(35,30,24,0.22)' : 'rgba(180,168,148,0.18)';
+      ctx.fillRect(x, y, w, h);
+    }
+    // Subtle moss flecks
+    for (let i = 0; i < 65; i++) {
+      ctx.fillStyle = 'rgba(72,96,52,0.22)';
+      ctx.beginPath();
+      ctx.arc(Math.random() * s, Math.random() * s, 2 + Math.random() * 6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }, 2, true);
+
+  const rockBump = makeCanvasTex(256, (ctx, s) => {
+    ctx.fillStyle = '#808080';
+    ctx.fillRect(0, 0, s, s);
+    for (let i = 0; i < 1200; i++) {
+      const v = 50 + Math.floor(Math.random() * 155);
+      ctx.fillStyle = `rgb(${v},${v},${v})`;
+      ctx.fillRect(Math.random() * s, Math.random() * s, 3 + Math.random() * 16, 2 + Math.random() * 5);
+    }
+  }, 2, false);
+
+  // Earthy canyon soil + grass grain
+  const groundPreTex = makeCanvasTex(512, (ctx, s) => {
+    ctx.fillStyle = '#8c7a52';
+    ctx.fillRect(0, 0, s, s);
+    for (let i = 0; i < 240; i++) {
+      const x = Math.random() * s;
+      const y = Math.random() * s;
+      const r = 10 + Math.random() * 32;
+      const g = ctx.createRadialGradient(x, y, 2, x, y, r);
+      const isGrass = Math.random() > 0.55;
+      g.addColorStop(0, isGrass ? 'rgba(84,116,58,0.34)' : 'rgba(116,96,62,0.34)');
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    for (let i = 0; i < 3500; i++) {
+      const v = Math.random();
+      ctx.fillStyle = v > 0.5 ? 'rgba(55,46,32,0.22)' : 'rgba(195,176,132,0.2)';
+      ctx.fillRect(Math.random() * s, Math.random() * s, 2, 2);
+    }
+  }, 7, true);
+
+  // Bark
+  const barkTex = makeCanvasTex(256, (ctx, s) => {
+    ctx.fillStyle = '#5c4028';
+    ctx.fillRect(0, 0, s, s);
+    for (let x = 0; x < s; x += 5) {
+      const v = 55 + Math.floor(Math.random() * 38);
+      ctx.fillStyle = `rgb(${v + 24}, ${v + 8}, ${v - 8})`;
+      ctx.fillRect(x, 0, 4, s);
+    }
+    for (let i = 0; i < 400; i++) {
+      ctx.fillStyle = 'rgba(25,15,8,0.3)';
+      ctx.fillRect(Math.random() * s, Math.random() * s, 2, 10 + Math.random() * 24);
+    }
+  }, 2, true);
+
+  // Water ripples bump
+  const waterBump = makeCanvasTex(256, (ctx, s) => {
+    ctx.fillStyle = '#808080';
+    ctx.fillRect(0, 0, s, s);
+    for (let i = 0; i < 90; i++) {
+      const x = Math.random() * s;
+      const y = Math.random() * s;
+      const rx = 12 + Math.random() * 26;
+      const ry = 4 + Math.random() * 10;
+      ctx.strokeStyle = i % 2 === 0 ? 'rgba(220,220,220,0.28)' : 'rgba(40,40,40,0.28)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }, 3, false);
+
+  // Asphalt
+  const asphaltTex = makeCanvasTex(512, (ctx, s) => {
+    ctx.fillStyle = '#383e48';
+    ctx.fillRect(0, 0, s, s);
+    for (let i = 0; i < 5500; i++) {
+      const c = 40 + Math.floor(Math.random() * 48);
+      ctx.fillStyle = `rgb(${c},${c + 2},${c + 6})`;
+      ctx.fillRect(Math.random() * s, Math.random() * s, 2, 2);
+    }
+    for (let i = 0; i < 40; i++) {
+      ctx.fillStyle = 'rgba(20,24,30,0.22)';
+      ctx.beginPath();
+      ctx.arc(Math.random() * s, Math.random() * s, 8 + Math.random() * 24, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }, 8, true);
+
+  // Brick facade
+  const brickTex = makeCanvasTex(256, (ctx, s) => {
+    ctx.fillStyle = '#9b8f84'; // mortar
+    ctx.fillRect(0, 0, s, s);
+    const bh = 16;
+    const bw = 38;
+    for (let row = 0; row < s / bh; row++) {
+      const off = (row % 2) * (bw / 2);
+      for (let col = -1; col < s / bw + 1; col++) {
+        const r = 135 + Math.floor(Math.random() * 34);
+        const g = 72 + Math.floor(Math.random() * 22);
+        const b = 56 + Math.floor(Math.random() * 18);
+        ctx.fillStyle = `rgb(${r},${g},${b})`;
+        ctx.fillRect(col * bw + off + 2, row * bh + 2, bw - 3, bh - 3);
+      }
+    }
+  }, 2, true);
+
+  _texCache = { rockTex, rockBump, groundPreTex, barkTex, waterBump, asphaltTex, brickTex };
+  return _texCache;
+}
+
+function makeSkyDome(topHex, midHex, botHex) {
+  const c = document.createElement('canvas');
+  c.width = 32;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  const grad = ctx.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0.0, topHex);
+  grad.addColorStop(0.55, midHex);
+  grad.addColorStop(0.82, botHex);
+  grad.addColorStop(1.0, botHex);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 32, 256);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.Mesh(
+    new THREE.SphereGeometry(145, 24, 16),
+    new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, depthWrite: false, fog: false })
+  );
+}
 
 function makeLabelSprite(text, borderHex = '#38bdf8', bgHex = 'rgba(15,23,42,0.85)') {
   const canvas = document.createElement('canvas');
@@ -52,10 +226,10 @@ function makeLabelSprite(text, borderHex = '#38bdf8', bgHex = 'rgba(15,23,42,0.8
   ctx.lineWidth = 6;
   ctx.stroke();
   ctx.fillStyle = '#f8fafc';
-  ctx.font = 'bold 34px -apple-system, BlinkMacSystemFont, sans-serif';
+  ctx.font = 'bold 32px -apple-system, BlinkMacSystemFont, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(String(text).slice(0, 28), 256, 56);
+  ctx.fillText(String(text).slice(0, 30), 256, 56);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }));
@@ -67,6 +241,8 @@ export class SurvivalWorld {
   constructor(scene) {
     this.scene = scene;
     this.era = 'prehistoric';
+    this.slotCount = DEFAULT_SLOTS;
+    this.courtyardRadius = DEFAULT_RADIUS;
     this.worldGroup = new THREE.Group();
     this.dynamicGroup = new THREE.Group();
     this.scene.add(this.worldGroup);
@@ -75,28 +251,36 @@ export class SurvivalWorld {
     this.waterMesh = null;
     this.beacons = [];
     this.clouds = [];
+    this.flames = [];
+    this.ambientFlies = [];
   }
 
   buildEra(era, snapshot, myEmail) {
     this.era = era === 'modern' ? 'modern' : 'prehistoric';
+    this.slotCount = Math.max(DEFAULT_SLOTS, Number(snapshot?.slotCount) || DEFAULT_SLOTS);
+    this.courtyardRadius = Math.max(DEFAULT_RADIUS, Number(snapshot?.courtyardRadius) || DEFAULT_RADIUS);
+    this.rebuildBase();
+    this.updateDynamic(snapshot, myEmail);
+  }
+
+  rebuildBase() {
     this.clearGroup(this.worldGroup);
-    this.clearGroup(this.dynamicGroup);
-    this.zones = [];
-    this.beacons = [];
     this.clouds = [];
     this.waterMesh = null;
+    this.ambientFlies = [];
 
     if (this.era === 'prehistoric') {
-      this.scene.background = new THREE.Color(0x93d5f8);
-      this.scene.fog = new THREE.Fog(0x93d5f8, 38, 105);
+      this.scene.background = new THREE.Color(0x9ecae8);
+      this.scene.fog = new THREE.FogExp2(0xc9d9d4, 0.0085);
+      this.worldGroup.add(makeSkyDome('#2b6cb0', '#8ec5e8', '#f6d5a6'));
       this.buildPrehistoricBase();
     } else {
-      this.scene.background = new THREE.Color(0x7ca6d8);
-      this.scene.fog = new THREE.Fog(0x7ca6d8, 40, 105);
+      this.scene.background = new THREE.Color(0x6e8fb5);
+      this.scene.fog = new THREE.FogExp2(0x88a0b8, 0.009);
+      this.worldGroup.add(makeSkyDome('#1e3a5f', '#6b8eb8', '#d7b89c'));
       this.buildModernBase();
     }
     this.buildClouds();
-    this.updateDynamic(snapshot, myEmail);
   }
 
   clearGroup(group) {
@@ -106,401 +290,762 @@ export class SurvivalWorld {
   }
 
   buildClouds() {
-    const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 });
-    for (let i = 0; i < 10; i++) {
+    const mat = new THREE.MeshStandardMaterial({
+      color: 0xfffaf2,
+      roughness: 0.96,
+      transparent: true,
+      opacity: 0.88
+    });
+    for (let i = 0; i < 12; i++) {
       const g = new THREE.Group();
-      for (let p = 0; p < 3; p++) {
-        const m = new THREE.Mesh(new THREE.SphereGeometry(2.2 + (p % 2), 8, 6), mat);
-        m.position.set((p - 1) * 2.1, (p % 2) * 0.5, 0);
-        m.scale.set(1.4, 0.55, 1.0);
+      for (let p = 0; p < 4; p++) {
+        const m = new THREE.Mesh(new THREE.SphereGeometry(2.4 + (p % 2) * 1.1, 10, 8), mat);
+        m.position.set((p - 1.5) * 2.3, (p % 2) * 0.6, (p % 3 - 1) * 0.8);
+        m.scale.set(1.5, 0.48, 1.05);
         g.add(m);
       }
-      g.position.set((i - 5) * 14, 24 + (i % 3) * 4, -35 + (i % 4) * 22);
+      g.position.set((i - 6) * 16, 26 + (i % 3) * 5, -45 + (i % 4) * 28);
       this.worldGroup.add(g);
       this.clouds.push(g);
     }
   }
 
   buildPrehistoricBase() {
-    // Sandy/grassy canyon courtyard ground
+    const tex = getTextures();
+    const R = this.courtyardRadius;
+
+    // Ground terrain
     const ground = new THREE.Mesh(
-      new THREE.CircleGeometry(COURTYARD_RADIUS + 18, 48),
-      new THREE.MeshStandardMaterial({ color: 0x9c8b5a, roughness: 0.95 })
+      new THREE.CircleGeometry(R + 28, 64),
+      new THREE.MeshStandardMaterial({
+        map: tex.groundPreTex,
+        bumpMap: tex.rockBump,
+        bumpScale: 0.08,
+        roughness: 0.94
+      })
     );
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     this.worldGroup.add(ground);
 
-    // Green grass patch around oasis
+    // Lush mossy oasis grass bank
     const oasisGrass = new THREE.Mesh(
-      new THREE.CircleGeometry(8.5, 32),
-      new THREE.MeshStandardMaterial({ color: 0x4d8b46, roughness: 0.92 })
+      new THREE.CircleGeometry(8.2, 40),
+      new THREE.MeshStandardMaterial({ color: 0x457d3b, roughness: 0.92 })
     );
     oasisGrass.rotation.x = -Math.PI / 2;
     oasisGrass.position.y = 0.02;
+    oasisGrass.receiveShadow = true;
     this.worldGroup.add(oasisGrass);
 
-    // Oasis pond water
-    const water = new THREE.Mesh(
-      new THREE.CircleGeometry(4.1, 32),
+    // Wet pebble shore ring
+    const shore = new THREE.Mesh(
+      new THREE.RingGeometry(3.8, 5.1, 36),
       new THREE.MeshStandardMaterial({
-        color: 0x06b6d4,
-        emissive: 0x0284c7,
-        emissiveIntensity: 0.25,
-        roughness: 0.18,
-        metalness: 0.1
+        map: tex.rockTex,
+        color: 0x9e9585,
+        roughness: 0.65
+      })
+    );
+    shore.rotation.x = -Math.PI / 2;
+    shore.position.y = 0.035;
+    shore.receiveShadow = true;
+    this.worldGroup.add(shore);
+
+    // Reflective physical oasis water
+    const water = new THREE.Mesh(
+      new THREE.CircleGeometry(4.15, 40),
+      new THREE.MeshPhysicalMaterial({
+        color: 0x0b9bb8,
+        emissive: 0x043d52,
+        emissiveIntensity: 0.18,
+        roughness: 0.09,
+        metalness: 0.08,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.08,
+        bumpMap: tex.waterBump,
+        bumpScale: 0.06,
+        transparent: true,
+        opacity: 0.92
       })
     );
     water.rotation.x = -Math.PI / 2;
-    water.position.y = 0.05;
+    water.position.y = 0.06;
+    water.receiveShadow = true;
     this.worldGroup.add(water);
     this.waterMesh = water;
 
-    // Decorative palm trees around oasis
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x785535, roughness: 0.9 });
-    const leafMat = new THREE.MeshStandardMaterial({ color: 0x2f7d32, roughness: 0.85 });
+    // Smooth river rocks & reeds around oasis
+    const stoneMat = new THREE.MeshStandardMaterial({
+      map: tex.rockTex,
+      bumpMap: tex.rockBump,
+      bumpScale: 0.15,
+      roughness: 0.85
+    });
+    const reedMat = new THREE.MeshStandardMaterial({ color: 0x3b6e2f, roughness: 0.8 });
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      const dist = 4.15 + (i % 3) * 0.35;
+      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.32 + (i % 3) * 0.14, 1), stoneMat);
+      rock.position.set(Math.cos(a) * dist, 0.14, Math.sin(a) * dist);
+      rock.scale.set(1.25, 0.55, 1.0);
+      rock.rotation.y = a;
+      rock.castShadow = true;
+      rock.receiveShadow = true;
+      this.worldGroup.add(rock);
+
+      if (i % 2 === 0) {
+        for (let k = 0; k < 3; k++) {
+          const reed = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.04, 1.0 + k * 0.25, 5), reedMat);
+          reed.position.set(
+            Math.cos(a + k * 0.06) * (dist + 0.35),
+            0.55,
+            Math.sin(a + k * 0.06) * (dist + 0.35)
+          );
+          reed.rotation.z = (k - 1) * 0.12;
+          this.worldGroup.add(reed);
+        }
+      }
+    }
+
+    // Realistic curved palm trees around oasis
+    const trunkMat = new THREE.MeshStandardMaterial({ map: tex.barkTex, roughness: 0.92 });
+    const leafMat = new THREE.MeshStandardMaterial({ color: 0x2f6b2c, roughness: 0.78, side: THREE.DoubleSide });
     for (let i = 0; i < 4; i++) {
-      const a = i * (Math.PI / 2) + 0.4;
-      const px = Math.cos(a) * 5.2;
-      const pz = Math.sin(a) * 5.2;
+      const a = i * (Math.PI / 2) + 0.55;
+      const px = Math.cos(a) * 5.6;
+      const pz = Math.sin(a) * 5.6;
       const palm = new THREE.Group();
-      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.28, 4.4, 7), trunkMat);
-      trunk.position.y = 2.2;
-      palm.add(trunk);
-      for (let f = 0; f < 5; f++) {
-        const frond = new THREE.Mesh(new THREE.ConeGeometry(0.75, 2.2, 5), leafMat);
-        const fa = (f / 5) * Math.PI * 2;
-        frond.position.set(Math.cos(fa) * 0.9, 4.3, Math.sin(fa) * 0.9);
-        frond.rotation.z = Math.cos(fa) * 0.9;
-        frond.rotation.x = -Math.sin(fa) * 0.9;
+      palm.position.set(px, 0, pz);
+      let topX = 0;
+      let topY = 0;
+      for (let seg = 0; seg < 6; seg++) {
+        const sMesh = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.2 - seg * 0.015, 0.23 - seg * 0.015, 0.95, 8),
+          trunkMat
+        );
+        const lean = seg * 0.11;
+        sMesh.position.set(lean * 0.5, seg * 0.85 + 0.45, 0);
+        sMesh.rotation.z = -0.07 * seg;
+        sMesh.castShadow = true;
+        palm.add(sMesh);
+        topX = lean * 0.65;
+        topY = seg * 0.85 + 0.9;
+      }
+      for (let f = 0; f < 7; f++) {
+        const fa = (f / 7) * Math.PI * 2;
+        const frond = new THREE.Mesh(new THREE.ConeGeometry(0.55, 2.8, 5), leafMat);
+        frond.scale.set(0.75, 1, 0.22);
+        frond.position.set(topX + Math.cos(fa) * 1.15, topY - 0.15, Math.sin(fa) * 1.15);
+        frond.rotation.z = Math.PI / 2.6;
+        frond.rotation.y = -fa;
+        frond.castShadow = true;
         palm.add(frond);
       }
-      palm.position.set(px, 0, pz);
+      palm.rotation.y = a;
       this.worldGroup.add(palm);
     }
 
-    // Perimeter rocky cliff wall + 24 caves
-    const rockMat = new THREE.MeshStandardMaterial({ color: 0x6b5b4b, roughness: 0.95 });
-    const darkRockMat = new THREE.MeshStandardMaterial({ color: 0x2c2520, roughness: 1.0 });
-    for (let i = 0; i < MAX_SLOTS; i++) {
-      const pos = getSlotPosition(i);
-      const cave = new THREE.Group();
-      // Left & right rock pillars + roof arch
-      const leftWall = new THREE.Mesh(new THREE.BoxGeometry(1.1, 3.8, 5.2), rockMat);
-      leftWall.position.set(-1.9, 1.9, 0);
-      cave.add(leftWall);
-      const rightWall = new THREE.Mesh(new THREE.BoxGeometry(1.1, 3.8, 5.2), rockMat);
-      rightWall.position.set(1.9, 1.9, 0);
-      cave.add(rightWall);
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(5.0, 1.4, 5.4), rockMat);
-      roof.position.set(0, 4.2, 0);
-      cave.add(roof);
-      const back = new THREE.Mesh(new THREE.BoxGeometry(4.8, 4.2, 0.8), darkRockMat);
-      back.position.set(0, 2.1, 2.6);
-      cave.add(back);
-      const floor = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 5.0), darkRockMat);
-      floor.rotation.x = -Math.PI / 2;
-      floor.position.y = 0.03;
-      cave.add(floor);
-
-      // Warm torch sconce inside cave
-      const torch = new THREE.Mesh(
-        new THREE.SphereGeometry(0.16, 8, 8),
-        new THREE.MeshBasicMaterial({ color: 0xf97316 })
-      );
-      torch.position.set(1.15, 2.1, 0.4);
-      cave.add(torch);
-
-      const cx = Math.cos(pos.angle) * (COURTYARD_RADIUS + 1.4);
-      const cz = Math.sin(pos.angle) * (COURTYARD_RADIUS + 1.4);
-      cave.position.set(cx, 0, cz);
-      cave.rotation.y = Math.atan2(-cx, -cz) + Math.PI;
-      this.worldGroup.add(cave);
+    // Scattered natural grass tufts & pebbles across the courtyard
+    const grassMat = new THREE.MeshStandardMaterial({ color: 0x4f7d3a, roughness: 0.9, side: THREE.DoubleSide });
+    for (let i = 0; i < 70; i++) {
+      const a = (i * 2.39996) % (Math.PI * 2);
+      const rad = 6.2 + ((i * 7.13) % Math.max(4, R - 8.5));
+      const gx = Math.cos(a) * rad;
+      const gz = Math.sin(a) * rad;
+      const tuft = new THREE.Group();
+      tuft.position.set(gx, 0, gz);
+      for (let b = 0; b < 3; b++) {
+        const blade = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.42 + (i % 3) * 0.12, 4), grassMat);
+        blade.position.set((b - 1) * 0.1, 0.2, (b % 2) * 0.08);
+        blade.rotation.z = (b - 1) * 0.22;
+        tuft.add(blade);
+      }
+      this.worldGroup.add(tuft);
     }
 
-    // Outer canyon cliff ring behind caves
-    const cliffRing = new THREE.Mesh(
-      new THREE.CylinderGeometry(COURTYARD_RADIUS + 8, COURTYARD_RADIUS + 6, 12, 32, 1, true),
-      new THREE.MeshStandardMaterial({ color: 0x7c6852, roughness: 0.98, side: THREE.BackSide })
-    );
-    cliffRing.position.y = 6;
-    this.worldGroup.add(cliffRing);
+    // Sculpted layered rocky canyon cliffs behind the expanding ring of caves
+    const cliffMat = new THREE.MeshStandardMaterial({
+      map: tex.rockTex,
+      bumpMap: tex.rockBump,
+      bumpScale: 0.35,
+      color: 0x8e8070,
+      roughness: 0.96
+    });
+    const cliffCount = Math.max(24, Math.ceil(this.slotCount * 2.4));
+    for (let i = 0; i < cliffCount; i++) {
+      const a = (i / cliffCount) * Math.PI * 2;
+      const cr = R + 6.8 + (i % 3) * 1.4;
+      const h = 6.5 + (i % 5) * 2.1;
+      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(3.8 + (i % 3) * 0.7, 1), cliffMat);
+      rock.position.set(Math.cos(a) * cr, h * 0.42, Math.sin(a) * cr);
+      rock.scale.set(1.25, h / 4.2, 1.15);
+      rock.rotation.set((i % 3) * 0.12, a, (i % 2) * 0.1);
+      rock.castShadow = true;
+      rock.receiveShadow = true;
+      this.worldGroup.add(rock);
+    }
   }
 
   buildModernBase() {
-    // Urban concrete courtyard
+    const tex = getTextures();
+    const R = this.courtyardRadius;
+
+    // Weathered asphalt courtyard
     const ground = new THREE.Mesh(
-      new THREE.CircleGeometry(COURTYARD_RADIUS + 18, 48),
-      new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.88 })
+      new THREE.CircleGeometry(R + 24, 64),
+      new THREE.MeshStandardMaterial({
+        map: tex.asphaltTex,
+        roughness: 0.88,
+        metalness: 0.05
+      })
     );
     ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
     this.worldGroup.add(ground);
 
-    // Central paved plaza
+    // Concrete sidewalk promenade ring around the apartments
+    const sidewalk = new THREE.Mesh(
+      new THREE.RingGeometry(R - 4.2, R + 6, 64),
+      new THREE.MeshStandardMaterial({ color: 0x9aa3ae, roughness: 0.85 })
+    );
+    sidewalk.rotation.x = -Math.PI / 2;
+    sidewalk.position.y = 0.025;
+    sidewalk.receiveShadow = true;
+    this.worldGroup.add(sidewalk);
+
+    // Central plaza medallion
     const plaza = new THREE.Mesh(
-      new THREE.CircleGeometry(9.5, 32),
-      new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.82 })
+      new THREE.CircleGeometry(4.4, 36),
+      new THREE.MeshStandardMaterial({ color: 0x6c7582, roughness: 0.82 })
     );
     plaza.rotation.x = -Math.PI / 2;
     plaza.position.y = 0.02;
+    plaza.receiveShadow = true;
     this.worldGroup.add(plaza);
 
-    // Shop kiosk at (0, -12)
-    const shop = new THREE.Group();
-    const kiosk = new THREE.Mesh(
-      new THREE.BoxGeometry(5.2, 3.2, 3.2),
-      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5 })
+    // Detailed Shop stall
+    const shopPos = MODERN_ZONES.shop;
+    const shopG = new THREE.Group();
+    shopG.position.set(shopPos.x, 0, shopPos.z);
+    const shopBody = new THREE.Mesh(
+      new THREE.BoxGeometry(5.6, 3.2, 3.4),
+      new THREE.MeshStandardMaterial({ map: tex.brickTex, roughness: 0.82 })
     );
-    kiosk.position.y = 1.6;
-    shop.add(kiosk);
-    const awning = new THREE.Mesh(
-      new THREE.BoxGeometry(5.6, 0.35, 1.8),
-      new THREE.MeshStandardMaterial({ color: 0x0284c7, emissive: 0x0284c7, emissiveIntensity: 0.35 })
-    );
-    awning.position.set(0, 2.9, 1.6);
-    shop.add(awning);
-    const shopLabel = makeLabelSprite('🏪 OBCHOD / SHOP ($5-$10)', '#38bdf8');
-    shopLabel.position.set(0, 4.3, 0);
-    shop.add(shopLabel);
-    shop.position.set(MODERN_ZONES.shop.x, 0, MODERN_ZONES.shop.z);
-    this.worldGroup.add(shop);
+    shopBody.position.y = 1.6;
+    shopBody.castShadow = true;
+    shopBody.receiveShadow = true;
+    shopG.add(shopBody);
 
-    // Job Depot (-12, 1)
-    const depot = new THREE.Group();
-    const crateMat = new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.8 });
+    const shopCounter = new THREE.Mesh(
+      new THREE.BoxGeometry(4.8, 1.05, 0.9),
+      new THREE.MeshStandardMaterial({ map: tex.barkTex, color: 0x9a6b3d, roughness: 0.7 })
+    );
+    shopCounter.position.set(0, 0.52, 1.9);
+    shopCounter.castShadow = true;
+    shopG.add(shopCounter);
+
+    // Striped canopy
+    for (let s = 0; s < 6; s++) {
+      const stripe = new THREE.Mesh(
+        new THREE.BoxGeometry(0.95, 0.14, 2.2),
+        new THREE.MeshStandardMaterial({ color: s % 2 === 0 ? 0xdc2626 : 0xf8fafc, roughness: 0.7 })
+      );
+      stripe.position.set(-2.38 + s * 0.95, 2.95, 2.1);
+      stripe.rotation.x = 0.22;
+      stripe.castShadow = true;
+      shopG.add(stripe);
+    }
+    const shopLight = new THREE.PointLight(0xffdfb0, 1.4, 11);
+    shopLight.position.set(0, 2.6, 2.4);
+    shopG.add(shopLight);
+
+    const shopLbl = makeLabelSprite('🏪 OBCHOD · 💧$5  🍖$10', '#f59e0b');
+    shopLbl.position.set(0, 4.3, 0);
+    shopG.add(shopLbl);
+    this.worldGroup.add(shopG);
+
+    // Cargo Depot (Job pickup)
+    const depPos = MODERN_ZONES.depot;
+    const depG = new THREE.Group();
+    depG.position.set(depPos.x, 0, depPos.z);
+    const depPad = new THREE.Mesh(
+      new THREE.BoxGeometry(4.8, 0.14, 4.4),
+      new THREE.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.85 })
+    );
+    depPad.position.y = 0.07;
+    depPad.receiveShadow = true;
+    depG.add(depPad);
+    const crateMat = new THREE.MeshStandardMaterial({ map: tex.barkTex, color: 0xb9854c, roughness: 0.85 });
     for (let i = 0; i < 4; i++) {
-      const box = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.0, 1.0), crateMat);
-      box.position.set((i % 2) * 1.15 - 0.55, 0.5 + Math.floor(i / 2) * 1.02, 0);
-      depot.add(box);
+      const c = new THREE.Mesh(new THREE.BoxGeometry(1.05, 1.05, 1.05), crateMat);
+      c.position.set((i % 2) * 1.25 - 0.65, 0.66 + Math.floor(i / 2) * 1.06, -0.35 + (i % 2) * 0.35);
+      c.castShadow = true;
+      depG.add(c);
     }
-    const depotLabel = makeLabelSprite('📦 SKLAD / DEPOT', '#f59e0b');
-    depotLabel.position.set(0, 3.3, 0);
-    depot.add(depotLabel);
-    depot.position.set(MODERN_ZONES.depot.x, 0, MODERN_ZONES.depot.z);
-    this.worldGroup.add(depot);
+    const depLbl = makeLabelSprite('📦 BRIGÁDA: Zober debnu', '#38bdf8');
+    depLbl.position.set(0, 3.3, 0);
+    depG.add(depLbl);
+    this.worldGroup.add(depG);
 
-    // Job Drop-off (12, 1)
-    const drop = new THREE.Group();
-    const pad = new THREE.Mesh(
-      new THREE.BoxGeometry(3.6, 0.14, 3.6),
-      new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xca8a04, emissiveIntensity: 0.3 })
+    // Cargo Drop-off
+    const drPos = MODERN_ZONES.dropoff;
+    const drG = new THREE.Group();
+    drG.position.set(drPos.x, 0, drPos.z);
+    const drPad = new THREE.Mesh(
+      new THREE.BoxGeometry(4.8, 0.14, 4.4),
+      new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.78 })
     );
-    pad.position.y = 0.07;
-    drop.add(pad);
-    const dropLabel = makeLabelSprite('🏁 RAMPA / DROP-OFF (+$4)', '#facc15');
-    dropLabel.position.set(0, 2.8, 0);
-    drop.add(dropLabel);
-    drop.position.set(MODERN_ZONES.dropoff.x, 0, MODERN_ZONES.dropoff.z);
-    this.worldGroup.add(drop);
+    drPad.position.y = 0.07;
+    drPad.receiveShadow = true;
+    drG.add(drPad);
+    const drLbl = makeLabelSprite('🏁 VYKLÁDKA (+$4)', '#facc15');
+    drLbl.position.set(0, 3.2, 0);
+    drG.add(drLbl);
+    this.worldGroup.add(drG);
 
-    // 24 apartment bays around perimeter
-    const wallMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.78 });
-    const trimMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5 });
-    const floorMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85 });
-    for (let i = 0; i < MAX_SLOTS; i++) {
-      const pos = getSlotPosition(i);
-      const apt = new THREE.Group();
-      const left = new THREE.Mesh(new THREE.BoxGeometry(1.0, 4.2, 5.2), wallMat);
-      left.position.set(-1.9, 2.1, 0);
-      apt.add(left);
-      const right = new THREE.Mesh(new THREE.BoxGeometry(1.0, 4.2, 5.2), wallMat);
-      right.position.set(1.9, 2.1, 0);
-      apt.add(right);
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(5.0, 1.0, 5.4), trimMat);
-      roof.position.set(0, 4.4, 0);
-      apt.add(roof);
-      const back = new THREE.Mesh(new THREE.BoxGeometry(4.8, 4.2, 0.6), trimMat);
-      back.position.set(0, 2.1, 2.6);
-      apt.add(back);
-      const floor = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 5.0), floorMat);
-      floor.rotation.x = -Math.PI / 2;
-      floor.position.y = 0.03;
-      apt.add(floor);
-
-      const cx = Math.cos(pos.angle) * (COURTYARD_RADIUS + 1.4);
-      const cz = Math.sin(pos.angle) * (COURTYARD_RADIUS + 1.4);
-      apt.position.set(cx, 0, cz);
-      apt.rotation.y = Math.atan2(-cx, -cz) + Math.PI;
-      this.worldGroup.add(apt);
-    }
-
-    // Streetlamps
-    const poleMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.5 });
-    const bulbMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      const lx = Math.cos(a) * 16.5;
-      const lz = Math.sin(a) * 16.5;
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 4.5, 8), poleMat);
-      pole.position.set(lx, 2.25, lz);
-      this.worldGroup.add(pole);
-      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 8), bulbMat);
-      bulb.position.set(lx, 4.6, lz);
-      this.worldGroup.add(bulb);
+    // Streetlamps with warm point lights around the courtyard
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.65, roughness: 0.35 });
+    const bulbMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, emissive: 0xfde68a, emissiveIntensity: 1.5 });
+    const lampCount = Math.max(6, Math.min(14, Math.floor(this.slotCount / 1.5)));
+    for (let i = 0; i < lampCount; i++) {
+      const a = (i / lampCount) * Math.PI * 2 + 0.25;
+      const lr = R - 5.2;
+      const lamp = new THREE.Group();
+      lamp.position.set(Math.cos(a) * lr, 0, Math.sin(a) * lr);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 4.6, 8), poleMat);
+      pole.position.y = 2.3;
+      pole.castShadow = true;
+      lamp.add(pole);
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 10), bulbMat);
+      bulb.position.y = 4.7;
+      lamp.add(bulb);
+      if (i % 2 === 0) {
+        const pt = new THREE.PointLight(0xffe7b8, 0.9, 13);
+        pt.position.y = 4.4;
+        lamp.add(pt);
+      }
+      this.worldGroup.add(lamp);
     }
   }
 
   updateDynamic(snapshot, myEmail) {
+    if (!snapshot) return;
+
+    // Dynamically expand courtyard ring when new players join!
+    const nextSlots = Math.max(DEFAULT_SLOTS, Number(snapshot.slotCount) || DEFAULT_SLOTS);
+    const nextRadius = Math.max(DEFAULT_RADIUS, Number(snapshot.courtyardRadius) || DEFAULT_RADIUS);
+    if (nextSlots !== this.slotCount || Math.abs(nextRadius - this.courtyardRadius) > 0.25) {
+      this.slotCount = nextSlots;
+      this.courtyardRadius = nextRadius;
+      this.rebuildBase();
+    }
+
     this.clearGroup(this.dynamicGroup);
     this.zones = [];
     this.beacons = [];
-    if (!snapshot) return;
+    this.flames = [];
 
-    // 1. Add era-specific static service zones in modern era
-    if (this.era === 'modern') {
-      this.zones.push({ id: 'shop', kind: 'shop', ...MODERN_ZONES.shop });
-      this.zones.push({ id: 'depot', kind: 'depot', ...MODERN_ZONES.depot });
-      this.zones.push({ id: 'dropoff', kind: 'dropoff', ...MODERN_ZONES.dropoff });
-    }
-
-    // 2. Render live scarce resource nodes (1A)
-    for (const res of snapshot.resources || []) {
-      const p = RESOURCE_POSITIONS[res.id];
-      if (!p) continue;
-      this.zones.push({ id: res.id, kind: 'resource', x: p.x, z: p.z, radius: p.radius, resource: res });
-
-      if (res.id === 'oasis') {
-        const lbl = makeLabelSprite(`💧 Oáza ${res.count}/${res.max}`, res.count > 0 ? '#38bdf8' : '#f43f5e');
-        lbl.position.set(p.x, 2.4, p.z);
-        this.dynamicGroup.add(lbl);
-      } else if (res.id.startsWith('tree-')) {
-        const g = new THREE.Group();
-        const trunk = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.28, 0.42, 3.2, 8),
-          new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.9 })
-        );
-        trunk.position.y = 1.6;
-        g.add(trunk);
-        const canopy = new THREE.Mesh(
-          new THREE.DodecahedronGeometry(2.0, 1),
-          new THREE.MeshStandardMaterial({ color: 0x2e7d32, roughness: 0.85 })
-        );
-        canopy.position.y = 3.7;
-        g.add(canopy);
-        // Visible fruits matching real stock count
-        const fruitMat = new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0x991b1b, emissiveIntensity: 0.3 });
-        for (let f = 0; f < res.count; f++) {
-          const fa = (f / Math.max(1, res.max)) * Math.PI * 2;
-          const fruit = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), fruitMat);
-          fruit.position.set(Math.cos(fa) * 1.6, 3.1 + (f % 2) * 0.5, Math.sin(fa) * 1.6);
-          g.add(fruit);
-        }
-        const lbl = makeLabelSprite(`🍎 ${res.count}/${res.max}`, res.count > 0 ? '#4ade80' : '#f43f5e');
-        lbl.position.set(0, 6.2, 0);
-        g.add(lbl);
-        g.position.set(p.x, 0, p.z);
-        this.dynamicGroup.add(g);
-      } else if (res.id.startsWith('carcass-')) {
-        const g = new THREE.Group();
-        const boneMat = new THREE.MeshStandardMaterial({ color: 0xe5e7eb, roughness: 0.85 });
-        const meatMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.7 });
-        for (let b = 0; b < 4; b++) {
-          const rib = new THREE.Mesh(new THREE.TorusGeometry(0.65, 0.08, 6, 12, Math.PI), boneMat);
-          rib.position.set((b - 1.5) * 0.35, 0.2, 0);
-          rib.rotation.y = Math.PI / 2;
-          g.add(rib);
-        }
-        for (let m = 0; m < res.count; m++) {
-          const chunk = new THREE.Mesh(new THREE.DodecahedronGeometry(0.26, 0), meatMat);
-          chunk.position.set((m - 2.5) * 0.26, 0.28, (m % 2 - 0.5) * 0.4);
-          g.add(chunk);
-        }
-        const lbl = makeLabelSprite(`🦴 Zdochlina ${res.count}/${res.max}`, res.count > 0 ? '#f59e0b' : '#f43f5e');
-        lbl.position.set(0, 2.0, 0);
-        g.add(lbl);
-        g.position.set(p.x, 0, p.z);
-        this.dynamicGroup.add(g);
-      } else if (res.id.startsWith('barrel-')) {
-        const g = new THREE.Group();
-        const barrel = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.55, 0.55, 1.3, 12),
-          new THREE.MeshStandardMaterial({
-            color: res.count > 0 ? 0x334155 : 0x1f2937,
-            metalness: 0.45,
-            roughness: 0.65
-          })
-        );
-        barrel.position.y = 0.65;
-        g.add(barrel);
-        const rim = new THREE.Mesh(
-          new THREE.TorusGeometry(0.56, 0.04, 6, 16),
-          new THREE.MeshStandardMaterial({ color: res.count > 0 ? 0xf59e0b : 0x64748b })
-        );
-        rim.rotation.x = Math.PI / 2;
-        rim.position.y = 1.28;
-        g.add(rim);
-        const icon = res.kind === 'water' ? '💧' : '🥫';
-        const lbl = makeLabelSprite(`🛢️ ${icon} ${res.count}/${res.max}`, res.count > 0 ? '#f59e0b' : '#64748b');
-        lbl.position.set(0, 2.3, 0);
-        g.add(lbl);
-        g.position.set(p.x, 0, p.z);
-        this.dynamicGroup.add(g);
-      }
-    }
-
-    // 3. Render occupied player dwellings with vital status beacons (3B rescue!)
+    const dwellingBySlot = new Map();
     for (const d of snapshot.dwellings || []) {
-      const pos = getSlotPosition(d.slotIndex);
-      const isMine = myEmail && d.ownerEmail === myEmail;
-      const border =
-        d.status === 'critical'
-          ? '#ef4444'
-          : d.status === 'warning'
-          ? '#f59e0b'
-          : isMine
-          ? '#38bdf8'
-          : '#4ade80';
-      const prefix = d.status === 'critical' ? '🆘 ' : d.status === 'warning' ? '⚠️ ' : isMine ? '⭐ ' : '🏠 ';
-      const lbl = makeLabelSprite(`${prefix}${d.characterName} (D${Math.floor(d.daysSurvived) + 1})`, border);
-      lbl.position.set(pos.doorX, 4.3, pos.doorZ);
-      this.dynamicGroup.add(lbl);
+      dwellingBySlot.set(d.slotIndex, d);
+    }
 
-      if (d.status === 'critical' || d.status === 'warning') {
-        const beacon = new THREE.Mesh(
-          new THREE.SphereGeometry(0.35, 10, 10),
-          new THREE.MeshBasicMaterial({ color: d.status === 'critical' ? 0xef4444 : 0xf59e0b })
-        );
-        beacon.position.set(pos.doorX, 3.2, pos.doorZ);
-        this.dynamicGroup.add(beacon);
-        this.beacons.push(beacon);
-      }
+    for (let slot = 0; slot < this.slotCount; slot++) {
+      const occupant = dwellingBySlot.get(slot) || null;
+      this.buildDwelling(slot, occupant, myEmail);
+    }
 
+    // Build resource nodes for current era
+    for (const node of snapshot.resources || []) {
+      const pos = RESOURCE_POSITIONS[node.id];
+      if (!pos) continue;
+      this.buildResourceNode(node, pos);
       this.zones.push({
-        id: `dwelling-${d.slotIndex}`,
-        kind: 'dwelling',
-        x: pos.doorX,
-        z: pos.doorZ,
-        radius: 3.4,
-        dwelling: d,
-        isMine
+        id: node.id,
+        type: 'resource',
+        node,
+        x: pos.x,
+        z: pos.z,
+        radius: pos.radius
       });
+    }
+
+    // Add Modern static interactive zones
+    if (this.era === 'modern') {
+      this.zones.push({ id: 'shop', type: 'shop', ...MODERN_ZONES.shop });
+      this.zones.push({ id: 'depot', type: 'depot', ...MODERN_ZONES.depot });
+      this.zones.push({ id: 'dropoff', type: 'dropoff', ...MODERN_ZONES.dropoff });
     }
   }
 
-  animate(timeSec) {
-    if (this.waterMesh) {
-      this.waterMesh.position.y = 0.05 + Math.sin(timeSec * 2.2) * 0.025;
+  buildDwelling(slotIndex, occupant, myEmail) {
+    const tex = getTextures();
+    const pos = getSlotPosition(slotIndex, this.slotCount, this.courtyardRadius);
+    const g = new THREE.Group();
+    const r = this.courtyardRadius;
+    g.position.set(Math.cos(pos.angle) * (r + 1.5), 0, Math.sin(pos.angle) * (r + 1.5));
+    g.rotation.y = Math.atan2(-Math.cos(pos.angle), -Math.sin(pos.angle));
+
+    const isMine = occupant && myEmail && occupant.ownerEmail === myEmail;
+    const isSealed = Boolean(occupant?.caveSealed);
+
+    if (this.era === 'prehistoric') {
+      const rockMat = new THREE.MeshStandardMaterial({
+        map: tex.rockTex,
+        bumpMap: tex.rockBump,
+        bumpScale: 0.3,
+        color: isMine ? 0x9b896e : 0x7c7165,
+        roughness: 0.94
+      });
+      const darkMat = new THREE.MeshStandardMaterial({ color: 0x110e0c, roughness: 1.0 });
+
+      // Sculpted rocky cave mound & arch pillars
+      const leftPillar = new THREE.Mesh(new THREE.DodecahedronGeometry(1.55, 1), rockMat);
+      leftPillar.position.set(-1.95, 1.5, 0.3);
+      leftPillar.scale.set(0.95, 1.45, 1.5);
+      leftPillar.castShadow = true;
+      leftPillar.receiveShadow = true;
+      g.add(leftPillar);
+
+      const rightPillar = new THREE.Mesh(new THREE.DodecahedronGeometry(1.55, 1), rockMat);
+      rightPillar.position.set(1.95, 1.5, 0.3);
+      rightPillar.scale.set(0.95, 1.45, 1.5);
+      rightPillar.castShadow = true;
+      rightPillar.receiveShadow = true;
+      g.add(rightPillar);
+
+      const archTop = new THREE.Mesh(new THREE.DodecahedronGeometry(2.15, 1), rockMat);
+      archTop.position.set(0, 3.6, 0.0);
+      archTop.scale.set(1.45, 0.72, 1.5);
+      archTop.castShadow = true;
+      archTop.receiveShadow = true;
+      g.add(archTop);
+
+      const backDome = new THREE.Mesh(new THREE.SphereGeometry(3.2, 12, 10), rockMat);
+      backDome.position.set(0, 1.9, -1.7);
+      backDome.scale.set(1.15, 0.95, 1.0);
+      backDome.castShadow = true;
+      g.add(backDome);
+
+      // Dark cave recess
+      const recess = new THREE.Mesh(new THREE.BoxGeometry(2.9, 2.7, 2.6), darkMat);
+      recess.position.set(0, 1.35, -0.35);
+      g.add(recess);
+
+      // Rolling boulder door: blocks entrance when sealed, rolled aside when open!
+      if (occupant) {
+        const boulder = new THREE.Mesh(
+          new THREE.DodecahedronGeometry(1.45, 1),
+          new THREE.MeshStandardMaterial({
+            map: tex.rockTex,
+            bumpMap: tex.rockBump,
+            bumpScale: 0.35,
+            color: isSealed ? 0x6f685f : 0x5c554d,
+            roughness: 0.95
+          })
+        );
+        boulder.scale.set(1.08, 0.95, 0.75);
+        boulder.position.set(isSealed ? 0 : 2.35, 1.22, isSealed ? 1.15 : 1.75);
+        boulder.rotation.set(0.3, isSealed ? 0.2 : 1.3, 0.15);
+        boulder.castShadow = true;
+        boulder.receiveShadow = true;
+        g.add(boulder);
+
+        // Warm flickering campfire beside entrance
+        const fireG = new THREE.Group();
+        fireG.position.set(-1.35, 0, 2.15);
+        const logMat = new THREE.MeshStandardMaterial({ map: tex.barkTex, color: 0x3f2818, roughness: 0.95 });
+        for (let l = 0; l < 3; l++) {
+          const log = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.65, 6), logMat);
+          log.position.y = 0.07;
+          log.rotation.z = Math.PI / 2;
+          log.rotation.y = (l / 3) * Math.PI;
+          fireG.add(log);
+        }
+        const flame = new THREE.Mesh(
+          new THREE.ConeGeometry(0.18, 0.48, 6),
+          new THREE.MeshStandardMaterial({
+            color: 0xff8c1a,
+            emissive: 0xff5500,
+            emissiveIntensity: 1.8,
+            transparent: true,
+            opacity: 0.9
+          })
+        );
+        flame.position.y = 0.32;
+        fireG.add(flame);
+        this.flames.push(flame);
+        g.add(fireG);
+      }
+    } else {
+      // Modern brick & glass apartment bay
+      const wallMat = new THREE.MeshStandardMaterial({
+        map: tex.brickTex,
+        color: isMine ? 0xd8c3b2 : 0xc0b8b0,
+        roughness: 0.78
+      });
+      const bay = new THREE.Mesh(new THREE.BoxGeometry(5.6, 5.4, 3.8), wallMat);
+      bay.position.set(0, 2.7, -0.5);
+      bay.castShadow = true;
+      bay.receiveShadow = true;
+      g.add(bay);
+
+      // Concrete cornice & balcony ledge
+      const trimMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.7, metalness: 0.25 });
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(5.9, 0.35, 4.1), trimMat);
+      roof.position.set(0, 5.5, -0.45);
+      g.add(roof);
+
+      // Lit glass window on 2nd floor
+      const win = new THREE.Mesh(
+        new THREE.BoxGeometry(2.8, 1.3, 0.14),
+        new THREE.MeshStandardMaterial({
+          color: occupant ? 0xfef3c7 : 0x334155,
+          emissive: occupant ? 0xf59e0b : 0x000000,
+          emissiveIntensity: occupant ? 0.55 : 0,
+          roughness: 0.18,
+          metalness: 0.45
+        })
+      );
+      win.position.set(0, 3.9, 1.4);
+      g.add(win);
+
+      // Apartment steel door (closed when sealed, swung open when unsealed)
+      const doorFrame = new THREE.Mesh(
+        new THREE.BoxGeometry(1.75, 2.55, 0.18),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.6 })
+      );
+      doorFrame.position.set(0, 1.28, 1.42);
+      g.add(doorFrame);
+
+      const doorPivot = new THREE.Group();
+      doorPivot.position.set(-0.78, 1.25, 1.5);
+      doorPivot.rotation.y = occupant && !isSealed ? -1.25 : 0;
+      const doorPanel = new THREE.Mesh(
+        new THREE.BoxGeometry(1.56, 2.38, 0.1),
+        new THREE.MeshStandardMaterial({
+          color: isMine ? 0x0ea5e9 : occupant ? 0x475569 : 0x334155,
+          roughness: 0.45,
+          metalness: 0.35
+        })
+      );
+      doorPanel.position.x = 0.78;
+      doorPivot.add(doorPanel);
+      g.add(doorPivot);
     }
-    for (const b of this.beacons) {
-      const s = 1 + Math.sin(timeSec * 6) * 0.25;
-      b.scale.set(s, s, s);
+
+    if (occupant) {
+      const border =
+        occupant.status === 'critical'
+          ? '#ef4444'
+          : occupant.status === 'warning'
+            ? '#f59e0b'
+            : isMine
+              ? '#38bdf8'
+              : '#22c55e';
+      const sealIcon = isSealed ? '🪨' : '⚠️';
+      const icon = occupant.status === 'critical' ? '🚨' : occupant.status === 'warning' ? '⚠️' : sealIcon;
+      const lbl = makeLabelSprite(`${icon} ${occupant.characterName} · D${occupant.daysSurvived}`, border);
+      lbl.position.set(0, this.era === 'prehistoric' ? 4.85 : 6.2, 1.4);
+      g.add(lbl);
+
+      // Distress beacon for 3B friend rescue
+      if (occupant.status === 'critical' || occupant.status === 'warning') {
+        const bMat = new THREE.MeshStandardMaterial({
+          color: occupant.status === 'critical' ? 0xef4444 : 0xf59e0b,
+          emissive: occupant.status === 'critical' ? 0xdc2626 : 0xd97706,
+          emissiveIntensity: 1.0,
+          transparent: true,
+          opacity: 0.85
+        });
+        const beacon = new THREE.Mesh(new THREE.OctahedronGeometry(0.45, 0), bMat);
+        beacon.position.set(0, this.era === 'prehistoric' ? 5.65 : 7.0, 1.4);
+        g.add(beacon);
+        this.beacons.push(beacon);
+      }
+
+      // Interactive zone at dwelling entrance
+      this.zones.push({
+        id: `dwelling-${slotIndex}`,
+        type: 'dwelling',
+        dwelling: occupant,
+        isMine,
+        x: pos.doorX,
+        z: pos.doorZ,
+        radius: 4.5
+      });
     }
-    for (const c of this.clouds) {
-      c.position.x += 0.008;
-      if (c.position.x > 75) c.position.x = -75;
+
+    this.dynamicGroup.add(g);
+  }
+
+  buildResourceNode(node, pos) {
+    const tex = getTextures();
+    const g = new THREE.Group();
+    g.position.set(pos.x, 0, pos.z);
+    const empty = node.count <= 0;
+
+    if (node.id === 'oasis') {
+      const lbl = makeLabelSprite(
+        empty ? '💧 Oáza (prázdna)' : `💧 Oáza · ${node.count}/${node.max}`,
+        empty ? '#ef4444' : '#06b6d4'
+      );
+      lbl.position.set(0, 2.75, 0);
+      g.add(lbl);
+    } else if (node.id.startsWith('tree-')) {
+      const trunk = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.28, 0.48, 3.3, 10),
+        new THREE.MeshStandardMaterial({ map: tex.barkTex, roughness: 0.92 })
+      );
+      trunk.position.y = 1.65;
+      trunk.castShadow = true;
+      trunk.receiveShadow = true;
+      g.add(trunk);
+
+      // Multi-clustered realistic canopy
+      const crownMat = new THREE.MeshStandardMaterial({
+        color: empty ? 0x6b7a4a : 0x2d6a2d,
+        roughness: 0.88
+      });
+      const puffs = [
+        [0, 3.9, 0, 1.75],
+        [-1.0, 3.4, 0.6, 1.25],
+        [1.0, 3.5, -0.5, 1.25],
+        [0.4, 3.5, 0.95, 1.15],
+        [-0.5, 3.6, -0.95, 1.15]
+      ];
+      for (const [cx, cy, cz, cr] of puffs) {
+        const puff = new THREE.Mesh(new THREE.DodecahedronGeometry(cr, 1), crownMat);
+        puff.position.set(cx, cy, cz);
+        puff.castShadow = true;
+        puff.receiveShadow = true;
+        g.add(puff);
+      }
+
+      // Hanging ripe fruits matching remaining stock
+      const fruitMat = new THREE.MeshStandardMaterial({
+        color: 0xea3c2f,
+        emissive: 0x5c1108,
+        emissiveIntensity: 0.25,
+        roughness: 0.35
+      });
+      for (let i = 0; i < node.count; i++) {
+        const a = (i / Math.max(1, node.max)) * Math.PI * 2;
+        const fr = new THREE.Mesh(new THREE.SphereGeometry(0.18, 8, 8), fruitMat);
+        fr.position.set(Math.cos(a) * 1.35, 3.05 + (i % 2) * 0.45, Math.sin(a) * 1.35);
+        g.add(fr);
+      }
+      const lbl = makeLabelSprite(
+        empty ? '🍎 Strom (prázdny)' : `🍎 Ovocie · ${node.count}/${node.max}`,
+        empty ? '#ef4444' : '#22c55e'
+      );
+      lbl.position.set(0, 5.9, 0);
+      g.add(lbl);
+    } else if (node.id.startsWith('carcass')) {
+      const boneMat = new THREE.MeshStandardMaterial({ color: 0xe7dec8, roughness: 0.72 });
+      const meatMat = new THREE.MeshStandardMaterial({ color: empty ? 0x6b5c4c : 0x8f2828, roughness: 0.78 });
+      const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.55, 1.3, 6, 10), meatMat);
+      body.rotation.z = Math.PI / 2;
+      body.position.y = 0.45;
+      body.castShadow = true;
+      g.add(body);
+      for (let i = -2; i <= 2; i++) {
+        const rib = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.055, 6, 10, Math.PI), boneMat);
+        rib.position.set(i * 0.3, 0.55, 0);
+        rib.rotation.y = Math.PI / 2;
+        g.add(rib);
+      }
+      // Ambient tiny flies buzzing over the carcass
+      if (!empty) {
+        const flyMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
+        for (let f = 0; f < 4; f++) {
+          const fly = new THREE.Mesh(new THREE.SphereGeometry(0.035, 5, 5), flyMat);
+          fly.position.set(0, 1.15, 0);
+          g.add(fly);
+          this.ambientFlies.push({ mesh: fly, phase: f * 1.6, radius: 0.55 + (f % 2) * 0.25 });
+        }
+      }
+      const lbl = makeLabelSprite(
+        empty ? '🦴 Zdochlina (obraná)' : `🦴 Zdochlina · ${node.count}/${node.max}`,
+        empty ? '#ef4444' : '#f97316'
+      );
+      lbl.position.set(0, 2.35, 0);
+      g.add(lbl);
+    } else if (node.id.startsWith('barrel-')) {
+      const barrelMat = new THREE.MeshStandardMaterial({
+        color: empty ? 0x475569 : node.kind === 'water' ? 0x1d4ed8 : 0x9a3412,
+        roughness: 0.55,
+        metalness: 0.5
+      });
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 1.38, 16), barrelMat);
+      barrel.position.y = 0.69;
+      barrel.castShadow = true;
+      barrel.receiveShadow = true;
+      g.add(barrel);
+
+      // Corrugated metal rings on barrel
+      const ringMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.7, roughness: 0.4 });
+      for (const ry of [0.3, 0.7, 1.1]) {
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.03, 6, 16), ringMat);
+        ring.rotation.x = Math.PI / 2;
+        ring.position.y = ry;
+        g.add(ring);
+      }
+
+      const icon = node.kind === 'water' ? '💧' : '🥫';
+      const lbl = makeLabelSprite(
+        empty ? '🛢️ Sud (prázdny)' : `🛢️ ${icon} ${node.count}/${node.max}`,
+        empty ? '#ef4444' : node.kind === 'water' ? '#38bdf8' : '#f97316'
+      );
+      lbl.position.set(0, 2.3, 0);
+      g.add(lbl);
     }
+
+    this.dynamicGroup.add(g);
   }
 
   findNearestZone(px, pz) {
     let best = null;
-    let bestDist = Infinity;
+    let bestD = Infinity;
     for (const z of this.zones) {
       const d = Math.hypot(px - z.x, pz - z.z);
-      if (d <= z.radius && d < bestDist) {
+      if (d <= z.radius && d < bestD) {
         best = z;
-        bestDist = d;
+        bestD = d;
       }
     }
     return best;
+  }
+
+  animate(t) {
+    if (this.waterMesh) {
+      this.waterMesh.position.y = 0.06 + Math.sin(t * 2.1) * 0.014;
+      if (this.waterMesh.material.bumpMap) {
+        this.waterMesh.material.bumpMap.offset.set(t * 0.03, t * 0.02);
+      }
+    }
+    for (let i = 0; i < this.beacons.length; i++) {
+      const b = this.beacons[i];
+      b.rotation.y = t * 2.2 + i;
+      b.position.y += Math.sin(t * 4 + i) * 0.004;
+    }
+    for (let i = 0; i < this.flames.length; i++) {
+      const f = this.flames[i];
+      const flicker = 0.85 + Math.sin(t * 14 + i * 2.3) * 0.22;
+      f.scale.set(1, flicker, 1);
+    }
+    for (const af of this.ambientFlies) {
+      const a = t * 3.8 + af.phase;
+      af.mesh.position.set(
+        Math.cos(a) * af.radius,
+        1.05 + Math.sin(a * 2.3) * 0.22,
+        Math.sin(a * 1.4) * af.radius
+      );
+    }
+    for (const c of this.clouds) {
+      c.position.x += 0.01;
+      if (c.position.x > 95) c.position.x = -95;
+    }
   }
 }

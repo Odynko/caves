@@ -94,7 +94,20 @@ const DICT = {
     errInvFull: '🎒 Batoh je plný (max 4 ks).',
     errNoMoney: '💵 Nemáš dosť peňazí — choď na Brigádu alebo pohľadaj v sudoch!',
     errNoItem: '🎒 Nemáš túto zásobu v batohu.',
-    controlsHint: 'WASD / Joystick: chôdza · Ťahanie: rozhliadanie · Vyjdi von z jaskyne na dvor!'
+    controlsHint: 'WASD / Joystick: chôdza · Ťahanie: rozhliadanie · Vojdi do jaskyne a zavri ju kameňom na ochranu!',
+    causeKilled: 'zabitie hráčom {by} (nezavretá jaskyňa)',
+    btnSealCave: '🪨 Zavrieť jaskyňu kameňom',
+    btnUnsealCave: '🪨 Odsunúť kameň (otvoriť)',
+    btnLockApt: '🔒 Zamknúť dvere bytu',
+    btnUnlockApt: '🔓 Odomknúť dvere bytu',
+    caveSealedBadge: '🪨 Zavretá (bezpečie)',
+    caveOpenBadge: '⚠️ Otvorená (hrozí zabitie!)',
+    btnKillOpen: '⚔️ Zabiť (nezavretý!)',
+    chatSealed: '🪨 Zavrel si vchod kameňom — nikto ťa teraz nemôže zabiť.',
+    chatUnsealed: '⚠️ Odsunul si kameň — nezabudni sa po návrate zavrieť!',
+    chatKilledTarget: '⚔️ Zabil si nezavretého hráča {name}!',
+    errCaveSealed: '🪨 Tento hráč je bezpečne zavretý kameňom v jaskyni.',
+    spectatorFlyHint: '🪰 Režim pozorovateľa (mucha) — voľne lietaj po dvore alebo sa prihlás pre vlastnú jaskyňu.'
   },
   en: {
     pageTitle: 'Caves — 3D Survival: Caves & Modern Courtyard',
@@ -186,7 +199,20 @@ const DICT = {
     errInvFull: '🎒 Backpack full (max 4 each).',
     errNoMoney: '💵 Not enough money — do a courtyard job or scavenge barrels!',
     errNoItem: '🎒 You don\'t have that item in your backpack.',
-    controlsHint: 'WASD / Joystick: walk · Drag: look · Walk outside your cave into the courtyard!'
+    controlsHint: 'WASD / Joystick: walk · Drag: look · Go inside your cave and roll the boulder shut for safety!',
+    causeKilled: 'killed by {by} (unsealed cave)',
+    btnSealCave: '🪨 Seal cave with boulder',
+    btnUnsealCave: '🪨 Push boulder aside (open)',
+    btnLockApt: '🔒 Lock apartment door',
+    btnUnlockApt: '🔓 Unlock apartment door',
+    caveSealedBadge: '🪨 Sealed (safe)',
+    caveOpenBadge: '⚠️ Open (vulnerable!)',
+    btnKillOpen: '⚔️ Kill (unsealed!)',
+    chatSealed: '🪨 You rolled the boulder shut — nobody can kill you inside.',
+    chatUnsealed: '⚠️ Entrance opened — remember to seal it when you return!',
+    chatKilledTarget: '⚔️ You killed {name} inside their unsealed cave!',
+    errCaveSealed: '🪨 That player is safely sealed behind their boulder.',
+    spectatorFlyHint: '🪰 Spectator mode (tiny fly) — buzz freely around the courtyard or sign in to claim a cave.'
   }
 };
 

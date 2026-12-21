@@ -30,15 +30,18 @@ const APP_URL = (process.env.APP_URL || `http://localhost:${PORT}`).replace(/\/$
 const MAIL_FROM = (process.env.MAIL_FROM || 'Caves <noreply@roncka.sk>').replace(/³/g, '3');
 
 let mailTransporter = null;
-if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) {
+if (process.env.SMTP_HOST) {
+  const smtpPort = Number(process.env.SMTP_PORT || 465);
+  const smtpSecure = process.env.SMTP_SECURE !== undefined
+    ? !['0', 'false', 'no'].includes(String(process.env.SMTP_SECURE).trim().toLowerCase())
+    : smtpPort === 465;
   mailTransporter = nodemailer.createTransport({
     host: process.env.SMTP_HOST,
-    port: Number(process.env.SMTP_PORT || 465),
-    secure: String(process.env.SMTP_SECURE || 'true') === 'true',
-    auth: {
-      user: process.env.SMTP_USER,
-      pass: process.env.SMTP_PASS
-    },
+    port: smtpPort,
+    secure: smtpSecure,
+    auth: process.env.SMTP_USER
+      ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS || '' }
+      : undefined,
     tls: { rejectUnauthorized: false }
   });
 }
@@ -81,7 +84,12 @@ async function sendTransactionalMail(to, subject, text, html) {
 }
 
 async function notifyDeathByEmail(email, record) {
-  const causeSk = record.causeOfDeath === 'thirst' ? 'smäd (nepil si 24 hodín)' : 'hlad (nejedol si 48 hodín)';
+  const causeSk =
+    record.causeOfDeath === 'thirst'
+      ? 'smäd (nepil si 24 hodín)'
+      : record.causeOfDeath === 'killed'
+        ? `zabitie hráčom ${record.killedBy || 'neznámy'} (jaskyňa nebola zavretá kameňom)`
+        : 'hlad (nejedol si 48 hodín)';
   const eraSk = record.eraReached === 'modern' ? 'Moderná doba' : 'Pravek';
   const fallNote = record.fellFromModern
     ? '\n\nKeďže si zomrel v Modernej dobe, tvoj ďalší život začína opäť v Praveku.'
@@ -329,6 +337,30 @@ app.post('/api/action/trade', requireUser, (req, res) => {
   res.json({ ok: true, transfer: out.transfer, user: serializeUser(req.user, req.session.expiresAt) });
 });
 
+app.post('/api/action/seal', requireUser, (req, res) => {
+  const sealed = Boolean(req.body?.sealed);
+  const result = store.setCaveSealed(req.user.email, sealed);
+  if (result.error) return res.status(400).json(result);
+  const era = req.user.character?.era || 'prehistoric';
+  broadcastWorld(era);
+  res.json({ ok: true, sealed: result.sealed, user: serializeUser(req.user) });
+});
+
+app.post('/api/action/kill', requireUser, async (req, res) => {
+  const { targetEmail } = req.body || {};
+  const result = store.killPlayer(req.user.email, targetEmail);
+  if (result.error) return res.status(400).json(result);
+  const era = req.user.character?.era || 'prehistoric';
+  broadcastWorld(era);
+  notifyDeathByEmail(result.victimEmail, result.record).catch(() => {});
+  for (const c of clients.values()) {
+    if (c.email === result.victimEmail && c.ws.readyState === 1) {
+      c.ws.send(JSON.stringify({ type: 'character_died', record: result.record }));
+    }
+  }
+  res.json({ ok: true, record: result.record, user: serializeUser(req.user) });
+});
+
 // Serve built frontend in production
 if (fs.existsSync(DIST_DIR)) {
   app.use(express.static(DIST_DIR));
@@ -361,13 +393,27 @@ wss.on('connection', (ws) => {
     id,
     ws,
     email: null,
-    name: 'Host',
+    name: 'Fly',
     era: 'prehistoric',
+    isSpectator: true,
     x: 0,
+    y: 1.5,
     z: 0,
     yaw: 0
   };
   clients.set(id, client);
+
+  const pubPlayer = (c) => ({
+    id: c.id,
+    name: c.name,
+    email: c.email,
+    era: c.era,
+    isSpectator: Boolean(c.isSpectator),
+    x: c.x,
+    y: c.y,
+    z: c.z,
+    yaw: c.yaw
+  });
 
   ws.send(
     JSON.stringify({
@@ -375,7 +421,7 @@ wss.on('connection', (ws) => {
       id,
       players: [...clients.values()]
         .filter((c) => c.id !== id && c.era === client.era)
-        .map((c) => ({ id: c.id, name: c.name, email: c.email, era: c.era, x: c.x, z: c.z, yaw: c.yaw }))
+        .map(pubPlayer)
     })
   );
 
@@ -388,10 +434,15 @@ wss.on('connection', (ws) => {
     }
     if (data.type === 'hello') {
       const sess = data.token ? store.getSession(data.token) : null;
+      const hasChar = Boolean(sess?.user?.character);
       client.email = sess ? sess.email : null;
-      client.name = String(data.name || sess?.user?.character?.name || 'Host').slice(0, 28);
+      client.isSpectator = !hasChar;
+      client.name = hasChar
+        ? String(sess.user.character.name).slice(0, 28)
+        : String(data.name || 'Fly').slice(0, 28);
       client.era = data.era === 'modern' ? 'modern' : 'prehistoric';
       client.x = Number(data.x) || 0;
+      client.y = Number.isFinite(Number(data.y)) ? Number(data.y) : (client.isSpectator ? 1.5 : 0);
       client.z = Number(data.z) || 0;
       client.yaw = Number(data.yaw) || 0;
       ws.send(
@@ -399,22 +450,23 @@ wss.on('connection', (ws) => {
           type: 'players_list',
           players: [...clients.values()]
             .filter((c) => c.id !== id && c.era === client.era)
-            .map((c) => ({ id: c.id, name: c.name, email: c.email, era: c.era, x: c.x, z: c.z, yaw: c.yaw }))
+            .map(pubPlayer)
         })
       );
       broadcast(
         {
           type: 'player_join',
-          player: { id: client.id, name: client.name, email: client.email, era: client.era, x: client.x, z: client.z, yaw: client.yaw }
+          player: pubPlayer(client)
         },
         id,
         client.era
       );
     } else if (data.type === 'move') {
       client.x = Number(data.x) || 0;
+      client.y = Number.isFinite(Number(data.y)) ? Number(data.y) : (client.isSpectator ? 1.5 : 0);
       client.z = Number(data.z) || 0;
       client.yaw = Number(data.yaw) || 0;
-      broadcast({ type: 'player_move', id, x: client.x, z: client.z, yaw: client.yaw }, id, client.era);
+      broadcast({ type: 'player_move', id, x: client.x, y: client.y, z: client.z, yaw: client.yaw, isSpectator: client.isSpectator }, id, client.era);
     } else if (data.type === 'chat') {
       const text = String(data.text || '').trim().slice(0, 160);
       if (!text) return;

@@ -16,9 +16,11 @@ import {
   apiShopBuy,
   apiRescue,
   apiTrade,
+  apiSetSeal,
+  apiKillPlayer,
   MultiplayerClient
 } from './net.js';
-import { SurvivalWorld, getSlotPosition, COURTYARD_RADIUS } from './world.js';
+import { SurvivalWorld, getSlotPosition } from './world.js';
 
 document.title = t('pageTitle');
 
@@ -29,30 +31,91 @@ const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerH
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.08;
 root.appendChild(renderer.domElement);
 
-scene.add(new THREE.AmbientLight(0xffffff, 0.72));
-const sun = new THREE.DirectionalLight(0xfff7e6, 0.9);
-sun.position.set(22, 34, 18);
+scene.add(new THREE.HemisphereLight(0xbfe3ff, 0x6b5a42, 0.72));
+const sun = new THREE.DirectionalLight(0xfff1d6, 1.35);
+sun.position.set(28, 42, 22);
+sun.castShadow = true;
+sun.shadow.mapSize.width = 2048;
+sun.shadow.mapSize.height = 2048;
+sun.shadow.camera.near = 5;
+sun.shadow.camera.far = 140;
+sun.shadow.camera.left = -45;
+sun.shadow.camera.right = 45;
+sun.shadow.camera.top = 45;
+sun.shadow.camera.bottom = -45;
+sun.shadow.bias = -0.0005;
 scene.add(sun);
 
 const world = new SurvivalWorld(scene);
 
-// Remote player avatars
+// Remote player avatars (living players = explorers; spectators = tiny buzzing flies!)
 const remoteAvatars = new Map();
-function makeAvatarMesh(name) {
+function makeAvatarMesh(name, isSpectator = false) {
   const g = new THREE.Group();
-  const body = new THREE.Mesh(
-    new THREE.CapsuleGeometry(0.32, 0.85, 6, 10),
-    new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.5 })
+  if (isSpectator) {
+    // Tiny buzzing fly (~0.13 m)
+    const bodyMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.25, metalness: 0.6 });
+    const eyeMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.2 });
+    const wingMat = new THREE.MeshStandardMaterial({
+      color: 0xe2e8f0,
+      transparent: true,
+      opacity: 0.55,
+      roughness: 0.1,
+      side: THREE.DoubleSide
+    });
+    const thorax = new THREE.Mesh(new THREE.SphereGeometry(0.038, 8, 8), bodyMat);
+    thorax.scale.set(0.85, 0.8, 1.35);
+    g.add(thorax);
+    const abdomen = new THREE.Mesh(new THREE.SphereGeometry(0.044, 8, 8), bodyMat);
+    abdomen.scale.set(0.9, 0.85, 1.45);
+    abdomen.position.set(0, -0.008, -0.068);
+    g.add(abdomen);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.028, 7, 7), bodyMat);
+    head.position.set(0, 0.005, 0.052);
+    g.add(head);
+    const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.014, 6, 6), eyeMat);
+    eyeL.position.set(-0.018, 0.012, 0.062);
+    g.add(eyeL);
+    const eyeR = eyeL.clone();
+    eyeR.position.x = 0.018;
+    g.add(eyeR);
+
+    const wingGeo = new THREE.PlaneGeometry(0.11, 0.045);
+    const wingL = new THREE.Mesh(wingGeo, wingMat);
+    wingL.position.set(-0.055, 0.03, -0.01);
+    wingL.rotation.x = Math.PI / 2;
+    g.add(wingL);
+    const wingR = new THREE.Mesh(wingGeo, wingMat);
+    wingR.position.set(0.055, 0.03, -0.01);
+    wingR.rotation.x = Math.PI / 2;
+    g.add(wingR);
+
+    g.userData = { isSpectator: true, wingL, wingR, phase: Math.random() * Math.PI * 2 };
+    scene.add(g);
+    return g;
+  }
+
+  // Living character avatar
+  const tunic = new THREE.Mesh(
+    new THREE.CapsuleGeometry(0.3, 0.78, 6, 12),
+    new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.82 })
   );
-  body.position.y = 0.85;
-  g.add(body);
+  tunic.position.y = 0.92;
+  tunic.castShadow = true;
+  g.add(tunic);
+
   const head = new THREE.Mesh(
-    new THREE.SphereGeometry(0.24, 10, 10),
-    new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.6 })
+    new THREE.SphereGeometry(0.23, 12, 12),
+    new THREE.MeshStandardMaterial({ color: 0xe8be96, roughness: 0.65 })
   );
   head.position.y = 1.62;
+  head.castShadow = true;
   g.add(head);
 
   const canvas = document.createElement('canvas');
@@ -72,6 +135,7 @@ function makeAvatarMesh(name) {
   spr.scale.set(1.8, 0.45, 1);
   spr.position.y = 2.15;
   g.add(spr);
+  g.userData = { isSpectator: false };
   scene.add(g);
   return g;
 }
@@ -92,11 +156,13 @@ let activeZoneId = null;
 
 const player = {
   x: 0,
-  z: 14,
+  y: 1.68,
+  z: 10,
   yaw: 0,
   pitch: 0,
   speed: 6.4
 };
+let autoUnsealPending = false;
 
 // ---------- DOM References ----------
 const elEraBadge = document.getElementById('era-badge');
@@ -180,9 +246,18 @@ document.querySelectorAll('.modal-close').forEach((btn) => {
 
 // ---------- HUD & Character Sync ----------
 function spawnInsideOwnDwelling() {
+  if (!currentUser?.character) {
+    player.x = 0;
+    player.y = 2.0;
+    player.z = 9;
+    player.yaw = 0;
+    player.pitch = -0.15;
+    return;
+  }
   const slot = currentUser?.slotIndex ?? 0;
-  const pos = getSlotPosition(slot);
+  const pos = getSlotPosition(slot, world.slotCount, world.courtyardRadius);
   player.x = pos.insideX;
+  player.y = 1.68;
   player.z = pos.insideZ;
   player.yaw = pos.outwardYaw;
   player.pitch = 0;
@@ -256,19 +331,27 @@ async function loadEraWorld(era, respawn = false) {
   }
   if (respawn) spawnInsideOwnDwelling();
   mp.sendHello({
-    name: currentUser?.character?.name || currentUser?.email?.split('@')[0] || 'Host',
+    name: currentUser?.character?.name || 'Fly',
     era,
     x: player.x,
+    y: currentUser?.character ? 0 : player.y,
     z: player.z,
     yaw: player.yaw
   });
+}
+
+function formatDeathCause(rec) {
+  if (!rec) return '';
+  if (rec.causeOfDeath === 'thirst') return t('causeThirst');
+  if (rec.causeOfDeath === 'killed') return t('causeKilled', { by: rec.killedBy || '?' });
+  return t('causeHunger');
 }
 
 function showNewLifeModal(diedRecord = null) {
   const box = document.getElementById('death-summary');
   const rec = diedRecord || lastDeathRecord;
   if (rec) {
-    const cause = rec.causeOfDeath === 'thirst' ? t('causeThirst') : t('causeHunger');
+    const cause = formatDeathCause(rec);
     box.textContent =
       t('diedBanner', { name: rec.name, cause, days: rec.daysSurvived }) +
       (rec.fellFromModern ? t('diedFallNote') : '');
@@ -313,7 +396,7 @@ function openHistoryModal() {
     for (const h of hist) {
       const div = document.createElement('div');
       div.className = 'history-item';
-      const cause = h.causeOfDeath === 'thirst' ? t('causeThirst') : t('causeHunger');
+      const cause = formatDeathCause(h);
       const era = h.eraReached === 'modern' ? t('eraModern') : t('eraPrehistoric');
       const strong = document.createElement('strong');
       strong.textContent = `💀 ${h.name}`;
@@ -378,8 +461,9 @@ function renderZonePrompt(zone) {
     return;
   }
 
-  if (zone.kind === 'resource') {
-    const r = zone.resource;
+  const zKind = zone.type || zone.kind;
+  if (zKind === 'resource') {
+    const r = zone.node || zone.resource;
     const isWater = r.kind === 'water';
     const label = getLang() === 'sk' ? r.labelSk : r.labelEn;
     let prompt = '';
@@ -408,7 +492,7 @@ function renderZonePrompt(zone) {
     return;
   }
 
-  if (zone.kind === 'depot') {
+  if (zKind === 'depot') {
     if (carryingCrate) {
       showContext(t('carryingCrate'), []);
     } else {
@@ -426,7 +510,7 @@ function renderZonePrompt(zone) {
     return;
   }
 
-  if (zone.kind === 'dropoff') {
+  if (zKind === 'dropoff') {
     if (carryingCrate) {
       showContext(t('promptDropoff'), [
         {
@@ -450,7 +534,7 @@ function renderZonePrompt(zone) {
     return;
   }
 
-  if (zone.kind === 'shop') {
+  if (zKind === 'shop') {
     showContext(t('promptShop', { money: c.money || 0 }), [
       { label: t('btnBuyWater'), onClick: () => doShopBuy('water', 'consume') },
       { label: t('btnBuyFood'), onClick: () => doShopBuy('food', 'consume') },
@@ -460,14 +544,30 @@ function renderZonePrompt(zone) {
     return;
   }
 
-  if (zone.kind === 'dwelling') {
+  if (zKind === 'dwelling') {
     const d = zone.dwelling;
+    const isModern = c.era === 'modern';
     if (zone.isMine) {
-      const dw = c.era === 'modern' ? t('dwellingApt') : t('dwellingCave');
-      showContext(t('promptDwellingOwn', { dwelling: dw, name: d.characterName }), []);
+      const dw = isModern ? t('dwellingApt') : t('dwellingCave');
+      const sealed = Boolean(c.caveSealed);
+      const statusText = sealed ? t('caveSealedBadge') : t('caveOpenBadge');
+      showContext(`${t('promptDwellingOwn', { dwelling: dw, name: d.characterName })} · ${statusText}`, [
+        {
+          label: sealed
+            ? isModern
+              ? t('btnUnlockApt')
+              : t('btnUnsealCave')
+            : isModern
+              ? t('btnLockApt')
+              : t('btnSealCave'),
+          cls: sealed ? 'secondary' : 'good',
+          onClick: () => doToggleSeal(!sealed)
+        }
+      ]);
       return;
     }
-    const text =
+    const sealBadge = d.caveSealed ? t('caveSealedBadge') : t('caveOpenBadge');
+    const baseText =
       d.status === 'critical' || d.status === 'warning'
         ? t('promptDwellingWarn', {
             name: d.characterName,
@@ -496,8 +596,36 @@ function renderZonePrompt(zone) {
       cls: 'secondary',
       onClick: () => openTradeModal(d)
     });
-    showContext(text, actions);
+    if (!d.caveSealed) {
+      actions.push({
+        label: t('btnKillOpen'),
+        cls: 'danger',
+        onClick: () => doKillPlayer(d.ownerEmail, d.characterName)
+      });
+    }
+    showContext(`${baseText} · ${sealBadge}`, actions);
   }
+}
+
+async function doToggleSeal(sealed) {
+  const res = await apiSetSeal(sealed);
+  if (!res.ok) return;
+  currentUser = res.data.user;
+  updateHud();
+  activeZoneId = null;
+  addChat('', sealed ? t('chatSealed') : t('chatUnsealed'), true);
+}
+
+async function doKillPlayer(targetEmail, targetName) {
+  const res = await apiKillPlayer(targetEmail);
+  if (!res.ok) {
+    if (res.data?.error === 'cave_sealed') addChat('', t('errCaveSealed'), true);
+    return;
+  }
+  currentUser = res.data.user;
+  updateHud();
+  activeZoneId = null;
+  addChat('', t('chatKilledTarget', { name: targetName }), true);
 }
 
 async function doHarvest(nodeId, mode, isWater) {
@@ -669,16 +797,19 @@ const mp = new MultiplayerClient({
   onPlayers(list) {
     clearRemoteAvatars();
     for (const p of list) {
-      const mesh = makeAvatarMesh(p.name);
-      mesh.position.set(p.x || 0, 0, p.z || 0);
+      const mesh = makeAvatarMesh(p.name, Boolean(p.isSpectator));
+      mesh.position.set(p.x || 0, p.isSpectator ? (p.y || 1.6) : 0, p.z || 0);
       remoteAvatars.set(p.id, { ...p, mesh });
     }
     updateOnlineCount();
   },
   onJoin(p) {
-    if (remoteAvatars.has(p.id)) return;
-    const mesh = makeAvatarMesh(p.name);
-    mesh.position.set(p.x || 0, 0, p.z || 0);
+    if (remoteAvatars.has(p.id)) {
+      scene.remove(remoteAvatars.get(p.id).mesh);
+      remoteAvatars.delete(p.id);
+    }
+    const mesh = makeAvatarMesh(p.name, Boolean(p.isSpectator));
+    mesh.position.set(p.x || 0, p.isSpectator ? (p.y || 1.6) : 0, p.z || 0);
     remoteAvatars.set(p.id, { ...p, mesh });
     updateOnlineCount();
   },
@@ -686,8 +817,9 @@ const mp = new MultiplayerClient({
     const av = remoteAvatars.get(m.id);
     if (av) {
       av.x = m.x;
+      av.y = m.y;
       av.z = m.z;
-      av.mesh.position.set(m.x, 0, m.z);
+      av.mesh.position.set(m.x, av.isSpectator ? (m.y || 1.6) : 0, m.z);
       av.mesh.rotation.y = m.yaw || 0;
     }
   },
@@ -890,7 +1022,8 @@ function animate(now) {
   const dt = Math.min(0.05, (now - lastTime) / 1000);
   lastTime = now;
 
-  // Movement
+  // Movement (Spectators fly smoothly like tiny flies; living players walk!)
+  const isSpectator = !currentUser?.character;
   let fwd = 0;
   let strafe = 0;
   if (keys.has('KeyW') || keys.has('ArrowUp')) fwd += 1;
@@ -907,11 +1040,17 @@ function animate(now) {
     strafe *= scale;
     const sinY = Math.sin(player.yaw);
     const cosY = Math.cos(player.yaw);
-    const nx = player.x + (-sinY * fwd + cosY * strafe) * player.speed * dt;
-    const nz = player.z + (-cosY * fwd - sinY * strafe) * player.speed * dt;
-    // Keep player inside courtyard + caves perimeter
+    const spd = isSpectator ? player.speed * 1.15 : player.speed;
+    const nx = player.x + (-sinY * fwd + cosY * strafe) * spd * dt;
+    const nz = player.z + (-cosY * fwd - sinY * strafe) * spd * dt;
+    if (isSpectator) {
+      player.y = Math.max(0.45, Math.min(7.5, player.y + Math.sin(player.pitch) * fwd * spd * dt));
+    } else {
+      player.y = 1.68;
+    }
+    // Keep player inside dynamically expanding courtyard + caves perimeter
     const dist = Math.hypot(nx, nz);
-    const maxR = COURTYARD_RADIUS + 3.2;
+    const maxR = world.courtyardRadius + 3.2;
     if (dist <= maxR) {
       player.x = nx;
       player.z = nz;
@@ -920,18 +1059,47 @@ function animate(now) {
       player.z = (nz / dist) * maxR;
     }
 
+    // Leaving your own cave into the courtyard automatically pushes the boulder open
+    if (!isSpectator && currentUser?.character?.caveSealed && dist < world.courtyardRadius - 3.6 && !autoUnsealPending) {
+      autoUnsealPending = true;
+      apiSetSeal(false)
+        .then((res) => {
+          if (res.ok && res.data?.user) {
+            currentUser = res.data.user;
+            updateHud();
+            addChat('', t('chatUnsealed'), true);
+          }
+        })
+        .finally(() => {
+          autoUnsealPending = false;
+        });
+    }
+
     if (now - lastNetSend > 90) {
       lastNetSend = now;
-      mp.sendMove(player.x, player.z, player.yaw);
+      mp.sendMove(player.x, player.z, player.yaw, isSpectator ? player.y : 0);
     }
   }
 
-  camera.position.set(player.x, 1.68, player.z);
+  const sec = now / 1000;
+  const flyBob = isSpectator ? Math.sin(sec * 11) * 0.04 : 0;
+  camera.position.set(player.x, (isSpectator ? player.y : 1.68) + flyBob, player.z);
   camera.rotation.order = 'YXZ';
   camera.rotation.y = player.yaw;
   camera.rotation.x = player.pitch;
 
-  world.animate(now / 1000);
+  // Animate remote spectator flies (fluttering wings + tiny buzz)
+  for (const av of remoteAvatars.values()) {
+    if (av.mesh?.userData?.isSpectator) {
+      const ud = av.mesh.userData;
+      const flap = Math.sin(sec * 52 + ud.phase) * 0.85;
+      ud.wingL.rotation.z = flap;
+      ud.wingR.rotation.z = -flap;
+      av.mesh.position.y = (av.y || 1.6) + Math.sin(sec * 9 + ud.phase) * 0.06;
+    }
+  }
+
+  world.animate(sec);
 
   // Check proximity to interactive courtyard zones
   const nearest = world.findNearestZone(player.x, player.z);

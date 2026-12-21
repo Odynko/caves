@@ -169,6 +169,11 @@ html, body {
   border-color: #4ade80;
 }
 
+.ctx-btn.danger {
+  background: #dc2626;
+  border-color: #f87171;
+}
+
 #chat-box {
   position: fixed;
   right: 10px;
