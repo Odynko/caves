@@ -6,6 +6,7 @@ export const WATER_DEADLINE_MS = 24 * 60 * 60 * 1000; // 24 hours
 export const FOOD_DEADLINE_MS = 48 * 60 * 60 * 1000;  // 48 hours
 export const SESSION_TTL_MS = 5 * 60 * 60 * 1000;     // 5 hours
 export const EVOLVE_DAYS = Math.max(1, Number(process.env.EVOLVE_DAYS) || 6);
+const FREE_ERA_SWITCH_EMAILS = new Set(['karo7a@gmail.com']);
 export const MIN_RING_SLOTS = 8;
 export const SLOT_ARC_METERS = 6.8;
 
@@ -84,6 +85,10 @@ export class SurvivalStore {
 
   normalizeEmail(email) {
     return String(email || '').trim().toLowerCase();
+  }
+
+  canFreeSwitchEra(email) {
+    return FREE_ERA_SWITCH_EMAILS.has(this.normalizeEmail(email));
   }
 
   allocateSlot() {
@@ -381,20 +386,38 @@ export class SurvivalStore {
 
   evolveToModern(email) {
     const now = Date.now();
-    const user = this.db.users[this.normalizeEmail(email)];
+    const cleanEmail = this.normalizeEmail(email);
+    const user = this.db.users[cleanEmail];
     if (!user || !user.character) return { error: 'no_living_character' };
     if (this.checkUserDeath(user, now)) {
       this.save();
       return { error: 'character_died' };
     }
+    const freeSwitch = this.canFreeSwitchEra(cleanEmail);
     const vitals = this.getCharacterVitals(user.character, now);
+
+    if (freeSwitch) {
+      if (user.character.era === 'modern') {
+        user.character.era = 'prehistoric';
+      } else {
+        user.character.era = 'modern';
+        if (!user.character.receivedModernBonus) {
+          user.character.money = (user.character.money || 0) + 10;
+          user.character.receivedModernBonus = true;
+        }
+      }
+      this.save();
+      return { ok: true, era: user.character.era, character: this.getCharacterVitals(user.character, now) };
+    }
+
     if (user.character.era === 'modern') return { error: 'already_modern' };
     if (!vitals.canEvolve) return { error: 'not_enough_days', daysSurvived: vitals.daysSurvived, required: EVOLVE_DAYS };
 
     user.character.era = 'modern';
     user.character.money = (user.character.money || 0) + 10; // starter pocket money
+    user.character.receivedModernBonus = true;
     this.save();
-    return { ok: true, character: this.getCharacterVitals(user.character, now) };
+    return { ok: true, era: 'modern', character: this.getCharacterVitals(user.character, now) };
   }
 
   rescuePlayer(rescuerEmail, targetEmail, itemType) {

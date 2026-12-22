@@ -345,16 +345,27 @@ function updateHud() {
     'pill food' +
     (c.foodLeftMs <= 3 * 3600000 ? ' danger' : c.foodLeftMs <= 6 * 3600000 ? ' warn' : '');
 
+  const freeSwitch = Boolean(currentUser?.canSwitchEraFreely);
   if (era === 'modern') {
     elMoneyBadge.classList.remove('hidden');
     elMoneyBadge.textContent = `${t('moneyLabel')} $${c.money || 0}`;
-    btnEvolve.classList.add('hidden');
     btnMap.classList.remove('hidden');
     elEvolveHint.textContent = '';
+    if (freeSwitch) {
+      btnEvolve.textContent = '🪨 Pravek';
+      btnEvolve.classList.remove('hidden');
+    } else {
+      btnEvolve.classList.add('hidden');
+    }
   } else {
     elMoneyBadge.classList.add('hidden');
     btnMap.classList.add('hidden');
-    if (c.canEvolve) {
+    if (freeSwitch) {
+      btnEvolve.textContent = '🏙️ Moderná doba';
+      btnEvolve.classList.remove('hidden');
+      elEvolveHint.textContent = '';
+    } else if (c.canEvolve) {
+      btnEvolve.textContent = t('evolveReadyBtn');
       btnEvolve.classList.remove('hidden');
       elEvolveHint.textContent = '';
     } else {
@@ -855,9 +866,14 @@ btnEvolve.addEventListener('click', async () => {
   if (res.ok && res.data.user) {
     currentUser = res.data.user;
     carryingCrate = false;
+    const nextEra = currentUser.character?.era || 'prehistoric';
     updateHud();
-    await loadEraWorld('modern', true);
-    addChat('', t('chatEvolved'), true);
+    await loadEraWorld(nextEra, true);
+    if (currentUser.canSwitchEraFreely) {
+      addActivity(nextEra === 'modern' ? '🏙️ Prepol si do Modernej doby.' : '🪨 Prepol si do Praveku.');
+    } else {
+      addChat('', t('chatEvolved'), true);
+    }
   }
 });
 

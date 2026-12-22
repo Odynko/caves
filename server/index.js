@@ -147,6 +147,7 @@ function serializeUser(user, expiresAt = null) {
   return {
     email: user.email,
     slotIndex: user.slotIndex,
+    canSwitchEraFreely: store.canFreeSwitchEra(user.email),
     character: store.getCharacterVitals(user.character),
     lifeHistory: user.lifeHistory || [],
     expiresAt,
