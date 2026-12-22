@@ -190,7 +190,7 @@ html, body {
 #context-banner {
   position: fixed;
   left: 50%;
-  bottom: 18px;
+  bottom: 140px;
   transform: translateX(-50%);
   max-width: min(560px, calc(100vw - 24px));
   padding: 12px 14px;
@@ -306,8 +306,9 @@ html, body {
 
 #joystick-zone {
   position: fixed;
-  left: 16px;
-  bottom: 18px;
+  left: 50%;
+  bottom: 22px;
+  transform: translateX(-50%);
   width: 112px;
   height: 112px;
   z-index: 18;
@@ -321,6 +322,12 @@ html, body {
   background: rgba(15, 23, 42, 0.55);
   border: 2px solid rgba(148, 163, 184, 0.35);
   position: relative;
+  transition: transform 0.35s ease, opacity 0.35s ease;
+}
+
+#joystick-base.idle {
+  transform: scale(0.46);
+  opacity: 0.45;
 }
 
 #joystick-knob {

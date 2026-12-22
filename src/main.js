@@ -1065,11 +1065,26 @@ window.addEventListener('pointerup', (e) => {
   }
 });
 
-// Mobile Virtual Joystick
+// Mobile Virtual Joystick (centered for one-handed play, shrinks to small circle when idle)
 const joyZone = document.getElementById('joystick-zone');
+const joyBase = document.getElementById('joystick-base');
 const joyKnob = document.getElementById('joystick-knob');
 let joyVec = { x: 0, y: 0 };
 let joyId = null;
+let joyIdleTimer = null;
+
+function wakeJoystick() {
+  clearTimeout(joyIdleTimer);
+  joyBase?.classList.remove('idle');
+}
+
+function scheduleJoyIdle() {
+  clearTimeout(joyIdleTimer);
+  joyIdleTimer = setTimeout(() => {
+    if (joyId === null) joyBase?.classList.add('idle');
+  }, 3500);
+}
+scheduleJoyIdle();
 
 function updateJoy(clientX, clientY) {
   const rect = joyZone.getBoundingClientRect();
@@ -1090,12 +1105,14 @@ function updateJoy(clientX, clientY) {
 
 joyZone.addEventListener('pointerdown', (e) => {
   e.stopPropagation();
+  wakeJoystick();
   joyId = e.pointerId;
   joyZone.setPointerCapture(e.pointerId);
   updateJoy(e.clientX, e.clientY);
 });
 joyZone.addEventListener('pointermove', (e) => {
   if (e.pointerId !== joyId) return;
+  wakeJoystick();
   updateJoy(e.clientX, e.clientY);
 });
 const resetJoy = (e) => {
@@ -1104,6 +1121,7 @@ const resetJoy = (e) => {
   joyVec = { x: 0, y: 0 };
   joyKnob.style.left = '32px';
   joyKnob.style.top = '32px';
+  scheduleJoyIdle();
 };
 joyZone.addEventListener('pointerup', resetJoy);
 joyZone.addEventListener('pointercancel', resetJoy);
