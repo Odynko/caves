@@ -297,6 +297,31 @@ function makeWoodSignboard(nameText, subText = '', accentHex = '#f59e0b') {
   return g;
 }
 
+function makeIconSprite(icon, ringHex = '#38bdf8', empty = false) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = empty ? 'rgba(30, 41, 59, 0.55)' : 'rgba(15, 23, 42, 0.68)';
+  ctx.beginPath();
+  ctx.arc(64, 64, 48, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = empty ? 'rgba(239, 68, 68, 0.65)' : ringHex;
+  ctx.lineWidth = 5;
+  ctx.stroke();
+  ctx.globalAlpha = empty ? 0.55 : 1;
+  ctx.font = '56px -apple-system, BlinkMacSystemFont, "Apple Color Emoji", "Segoe UI Emoji", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(icon, 64, 68);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 1, depthWrite: false });
+  const spr = new THREE.Sprite(mat);
+  spr.scale.set(1.15, 1.15, 1);
+  return spr;
+}
+
 function makeLabelSprite(text, borderHex = '#38bdf8', bgHex = 'rgba(15,23,42,0.85)') {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
@@ -340,6 +365,9 @@ export class SurvivalWorld {
     this.ambientFlies = [];
     this.dwellingsBySlot = new Map();
     this.circleColliders = [];
+    this.worldIconMarkers = [];
+    this.dynamicIconMarkers = [];
+    this._lastVisTime = performance.now();
   }
 
   buildEra(era, snapshot, myEmail) {
@@ -355,6 +383,7 @@ export class SurvivalWorld {
     this.clouds = [];
     this.waterMesh = null;
     this.ambientFlies = [];
+    this.worldIconMarkers = [];
 
     if (this.era === 'prehistoric') {
       this.scene.background = new THREE.Color(0x9ecae8);
@@ -647,9 +676,10 @@ export class SurvivalWorld {
     shopLight.position.set(0, 2.6, 2.4);
     shopG.add(shopLight);
 
-    const shopLbl = makeLabelSprite('🏪 OBCHOD · 💧$5  🍖$10', '#f59e0b');
-    shopLbl.position.set(0, 4.3, 0);
+    const shopLbl = makeIconSprite('🏪', '#f59e0b');
+    shopLbl.position.set(0, 4.2, 0);
     shopG.add(shopLbl);
+    this.worldIconMarkers.push({ sprite: shopLbl, wx: shopPos.x, wz: shopPos.z, seenSec: 0, baseScale: 1.25 });
     this.worldGroup.add(shopG);
 
     // Cargo Depot (Job pickup)
@@ -670,9 +700,10 @@ export class SurvivalWorld {
       c.castShadow = true;
       depG.add(c);
     }
-    const depLbl = makeLabelSprite('📦 BRIGÁDA: Zober debnu', '#38bdf8');
-    depLbl.position.set(0, 3.3, 0);
+    const depLbl = makeIconSprite('📦', '#38bdf8');
+    depLbl.position.set(0, 3.2, 0);
     depG.add(depLbl);
+    this.worldIconMarkers.push({ sprite: depLbl, wx: depPos.x, wz: depPos.z, seenSec: 0, baseScale: 1.15 });
     this.worldGroup.add(depG);
 
     // Cargo Drop-off
@@ -686,9 +717,10 @@ export class SurvivalWorld {
     drPad.position.y = 0.07;
     drPad.receiveShadow = true;
     drG.add(drPad);
-    const drLbl = makeLabelSprite('🏁 VYKLÁDKA (+$4)', '#facc15');
-    drLbl.position.set(0, 3.2, 0);
+    const drLbl = makeIconSprite('🏁', '#facc15');
+    drLbl.position.set(0, 3.1, 0);
     drG.add(drLbl);
+    this.worldIconMarkers.push({ sprite: drLbl, wx: drPos.x, wz: drPos.z, seenSec: 0, baseScale: 1.15 });
     this.worldGroup.add(drG);
 
     // Streetlamps with warm point lights around the courtyard
@@ -734,6 +766,7 @@ export class SurvivalWorld {
     this.flames = [];
     this.torchLights = [];
     this.dwellingLabels = [];
+    this.dynamicIconMarkers = [];
     this.dwellingsBySlot = new Map();
     this.circleColliders = [];
 
@@ -1049,17 +1082,7 @@ export class SurvivalWorld {
     }
 
     if (occupant) {
-      const border =
-        occupant.status === 'critical'
-          ? '#ef4444'
-          : occupant.status === 'warning'
-            ? '#f59e0b'
-            : isMine
-              ? '#38bdf8'
-              : '#22c55e';
-      const sealIcon = isSealed ? '🪨' : '⚠️';
-      const icon = occupant.status === 'critical' ? '🚨' : occupant.status === 'warning' ? '⚠️' : sealIcon;
-      const sign = makeWoodSignboard(occupant.characterName, `${icon} Deň ${Math.floor(occupant.daysSurvived || 0) + 1}`, border);
+      const sign = makeWoodSignboard(occupant.characterName, `Deň ${Math.floor(occupant.daysSurvived || 0) + 1}`);
       sign.position.set(0, this.era === 'prehistoric' ? 6.35 : 7.1, 1.95);
       g.add(sign);
       this.dwellingLabels.push({
@@ -1106,12 +1129,10 @@ export class SurvivalWorld {
     const empty = node.count <= 0;
 
     if (node.id === 'oasis') {
-      const lbl = makeLabelSprite(
-        empty ? '💧 Oáza (prázdna)' : `💧 Oáza · ${node.count}/${node.max}`,
-        empty ? '#ef4444' : '#06b6d4'
-      );
-      lbl.position.set(0, 2.75, 0);
+      const lbl = makeIconSprite('💧', '#06b6d4', empty);
+      lbl.position.set(0, 2.55, 0);
       g.add(lbl);
+      this.dynamicIconMarkers.push({ sprite: lbl, wx: pos.x, wz: pos.z, seenSec: 0, baseScale: 1.2 });
     } else if (node.id.startsWith('tree-')) {
       const trunk = new THREE.Mesh(
         new THREE.CylinderGeometry(0.28, 0.48, 3.3, 10),
@@ -1155,12 +1176,10 @@ export class SurvivalWorld {
         fr.position.set(Math.cos(a) * 1.35, 3.05 + (i % 2) * 0.45, Math.sin(a) * 1.35);
         g.add(fr);
       }
-      const lbl = makeLabelSprite(
-        empty ? '🍎 Strom (prázdny)' : `🍎 Ovocie · ${node.count}/${node.max}`,
-        empty ? '#ef4444' : '#22c55e'
-      );
-      lbl.position.set(0, 5.9, 0);
+      const lbl = makeIconSprite('🍎', '#22c55e', empty);
+      lbl.position.set(0, 5.7, 0);
       g.add(lbl);
+      this.dynamicIconMarkers.push({ sprite: lbl, wx: pos.x, wz: pos.z, seenSec: 0, baseScale: 1.15 });
     } else if (node.id.startsWith('carcass')) {
       const boneMat = new THREE.MeshStandardMaterial({ color: 0xe7dec8, roughness: 0.72 });
       const meatMat = new THREE.MeshStandardMaterial({ color: empty ? 0x6b5c4c : 0x8f2828, roughness: 0.78 });
@@ -1185,12 +1204,10 @@ export class SurvivalWorld {
           this.ambientFlies.push({ mesh: fly, phase: f * 1.6, radius: 0.55 + (f % 2) * 0.25 });
         }
       }
-      const lbl = makeLabelSprite(
-        empty ? '🦴 Zdochlina (obraná)' : `🦴 Zdochlina · ${node.count}/${node.max}`,
-        empty ? '#ef4444' : '#f97316'
-      );
-      lbl.position.set(0, 2.35, 0);
+      const lbl = makeIconSprite('🦴', '#f97316', empty);
+      lbl.position.set(0, 2.2, 0);
       g.add(lbl);
+      this.dynamicIconMarkers.push({ sprite: lbl, wx: pos.x, wz: pos.z, seenSec: 0, baseScale: 1.1 });
     } else if (node.id.startsWith('barrel-')) {
       const barrelMat = new THREE.MeshStandardMaterial({
         color: empty ? 0x475569 : node.kind === 'water' ? 0x1d4ed8 : 0x9a3412,
@@ -1213,12 +1230,10 @@ export class SurvivalWorld {
       }
 
       const icon = node.kind === 'water' ? '💧' : '🥫';
-      const lbl = makeLabelSprite(
-        empty ? '🛢️ Sud (prázdny)' : `🛢️ ${icon} ${node.count}/${node.max}`,
-        empty ? '#ef4444' : node.kind === 'water' ? '#38bdf8' : '#f97316'
-      );
-      lbl.position.set(0, 2.3, 0);
+      const lbl = makeIconSprite(icon, node.kind === 'water' ? '#38bdf8' : '#f97316', empty);
+      lbl.position.set(0, 2.2, 0);
       g.add(lbl);
+      this.dynamicIconMarkers.push({ sprite: lbl, wx: pos.x, wz: pos.z, seenSec: 0, baseScale: 1.1 });
     }
 
     this.dynamicGroup.add(g);
@@ -1341,27 +1356,58 @@ export class SurvivalWorld {
   }
 
   updateLabelVisibility(camera) {
-    if (!this.dwellingLabels?.length || !camera) return;
+    if (!camera) return;
+    const now = performance.now();
+    const dt = Math.min(0.15, Math.max(0, (now - (this._lastVisTime || now)) / 1000));
+    this._lastVisTime = now;
+
     const camPos = camera.position;
     const camDir = new THREE.Vector3();
     camera.getWorldDirection(camDir);
     const camDistFromCenter = Math.hypot(camPos.x, camPos.z);
     const insidePerimeter = camDistFromCenter > this.courtyardRadius + 0.25;
-    for (const item of this.dwellingLabels) {
-      const dx = item.wx - camPos.x;
-      const dz = item.wz - camPos.z;
+
+    if (this.dwellingLabels?.length) {
+      for (const item of this.dwellingLabels) {
+        const dx = item.wx - camPos.x;
+        const dz = item.wz - camPos.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 48 || dist < 1.2) {
+          item.sprite.visible = false;
+          continue;
+        }
+        const dot = (dx * camDir.x + dz * camDir.z) / dist;
+        if (insidePerimeter && dist > 6.5) {
+          item.sprite.visible = false;
+        } else {
+          item.sprite.visible = dot > 0.28;
+        }
+      }
+    }
+
+    // Resource icon markers: stay crisp briefly when entering view, then gently fade & shrink like the idle joystick
+    const allIcons = [...(this.worldIconMarkers || []), ...(this.dynamicIconMarkers || [])];
+    for (const m of allIcons) {
+      const dx = m.wx - camPos.x;
+      const dz = m.wz - camPos.z;
       const dist = Math.hypot(dx, dz);
-      if (dist > 48 || dist < 1.2) {
-        item.sprite.visible = false;
-        continue;
-      }
-      const dot = (dx * camDir.x + dz * camDir.z) / dist;
-      // Visible only when in camera field of view (and not hidden behind cave walls when inside a sealed cave)
-      if (insidePerimeter && dist > 6.5) {
-        item.sprite.visible = false;
+      const dot = dist > 0.01 ? (dx * camDir.x + dz * camDir.z) / dist : 1;
+      const inView = dot > 0.35 && dist < 44;
+      if (inView) {
+        if (dist < 4.5) {
+          m.seenSec = Math.max(0, m.seenSec - dt * 2.5);
+        } else {
+          m.seenSec += dt;
+        }
       } else {
-        item.sprite.visible = dot > 0.28;
+        m.seenSec = 0;
       }
+      // Fade after 4s on screen down to 0.32 opacity and 0.78x scale
+      const fadeT = Math.min(1, Math.max(0, (m.seenSec - 4.0) / 1.8));
+      const targetOpacity = 1 - fadeT * 0.68;
+      const targetScale = (m.baseScale || 1.15) * (1 - fadeT * 0.22);
+      m.sprite.material.opacity = targetOpacity;
+      m.sprite.scale.set(targetScale, targetScale, 1);
     }
   }
 
