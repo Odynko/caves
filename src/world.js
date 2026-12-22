@@ -238,14 +238,6 @@ function makeWoodSignboard(nameText, subText = '', accentHex = '#f59e0b') {
   ctx.fillStyle = 'rgba(30,15,5,0.38)';
   ctx.fillRect(0, 86, 640, 3);
 
-  // Carved border + status accent trim
-  ctx.strokeStyle = '#3b200c';
-  ctx.lineWidth = 10;
-  ctx.strokeRect(5, 5, 630, 166);
-  ctx.strokeStyle = accentHex;
-  ctx.lineWidth = 4;
-  ctx.strokeRect(13, 13, 614, 150);
-
   // Corner iron nail heads
   ctx.fillStyle = '#292524';
   for (const [nx, ny] of [[28, 28], [612, 28], [28, 148], [612, 148]]) {
@@ -293,11 +285,11 @@ function makeWoodSignboard(nameText, subText = '', accentHex = '#f59e0b') {
   board.castShadow = true;
   g.add(board);
 
-  // Two sturdy wooden support posts anchored into the cave arch
+  // Two sturdy wooden support posts anchored into the cave roof
   const postMat = new THREE.MeshStandardMaterial({ color: 0x4b2b12, roughness: 0.92 });
   for (const px of [-1.25, 1.25]) {
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 1.35, 7), postMat);
-    post.position.set(px, -0.95, -0.04);
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 2.4, 7), postMat);
+    post.position.set(px, -1.55, -0.04);
     post.castShadow = true;
     g.add(post);
   }
@@ -1068,7 +1060,7 @@ export class SurvivalWorld {
       const sealIcon = isSealed ? '🪨' : '⚠️';
       const icon = occupant.status === 'critical' ? '🚨' : occupant.status === 'warning' ? '⚠️' : sealIcon;
       const sign = makeWoodSignboard(occupant.characterName, `${icon} Deň ${Math.floor(occupant.daysSurvived || 0) + 1}`, border);
-      sign.position.set(0, this.era === 'prehistoric' ? 4.85 : 6.15, 1.55);
+      sign.position.set(0, this.era === 'prehistoric' ? 6.35 : 7.1, 1.95);
       g.add(sign);
       this.dwellingLabels.push({
         sprite: sign,
