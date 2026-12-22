@@ -238,17 +238,34 @@ function applyStaticLabels() {
 }
 applyStaticLabels();
 
-function addChat(sender, text, isSystem = false) {
-  const div = document.createElement('div');
-  div.className = 'chat-msg' + (isSystem ? ' sys' : '');
-  if (isSystem) {
-    div.textContent = text;
-  } else {
-    const b = document.createElement('b');
-    b.textContent = sender + ': ';
-    div.appendChild(b);
-    div.appendChild(document.createTextNode(text));
+const elActivityFeed = document.getElementById('activity-feed');
+
+function addActivity(text) {
+  if (!elActivityFeed || !text) return;
+  const item = document.createElement('div');
+  item.className = 'activity-toast';
+  item.textContent = text;
+  elActivityFeed.appendChild(item);
+  while (elActivityFeed.children.length > 3) {
+    elActivityFeed.removeChild(elActivityFeed.firstChild);
   }
+  setTimeout(() => {
+    item.classList.add('fade-out');
+    setTimeout(() => item.remove(), 380);
+  }, 4500);
+}
+
+function addChat(sender, text, isSystem = false) {
+  if (isSystem) {
+    addActivity(text);
+    return;
+  }
+  const div = document.createElement('div');
+  div.className = 'chat-msg';
+  const b = document.createElement('b');
+  b.textContent = sender + ': ';
+  div.appendChild(b);
+  div.appendChild(document.createTextNode(text));
   elChatMessages.appendChild(div);
   elChatMessages.scrollTop = elChatMessages.scrollHeight;
 }
