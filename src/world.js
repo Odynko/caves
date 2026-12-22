@@ -213,6 +213,98 @@ function makeSkyDome(topHex, midHex, botHex) {
   );
 }
 
+function makeWoodSignboard(nameText, subText = '', accentHex = '#f59e0b') {
+  const g = new THREE.Group();
+
+  // High-contrast wood plank canvas texture
+  const canvas = document.createElement('canvas');
+  canvas.width = 640;
+  canvas.height = 176;
+  const ctx = canvas.getContext('2d');
+
+  // Warm wood base gradient
+  const grad = ctx.createLinearGradient(0, 0, 0, 176);
+  grad.addColorStop(0, '#9a6534');
+  grad.addColorStop(0.5, '#7c4d24');
+  grad.addColorStop(1, '#633b19');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 640, 176);
+
+  // Wood grain streaks & horizontal plank seam
+  for (let y = 0; y < 176; y += 5) {
+    ctx.fillStyle = y % 10 === 0 ? 'rgba(42,22,8,0.16)' : 'rgba(235,195,140,0.08)';
+    ctx.fillRect(0, y, 640, 2);
+  }
+  ctx.fillStyle = 'rgba(30,15,5,0.38)';
+  ctx.fillRect(0, 86, 640, 3);
+
+  // Carved border + status accent trim
+  ctx.strokeStyle = '#3b200c';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(5, 5, 630, 166);
+  ctx.strokeStyle = accentHex;
+  ctx.lineWidth = 4;
+  ctx.strokeRect(13, 13, 614, 150);
+
+  // Corner iron nail heads
+  ctx.fillStyle = '#292524';
+  for (const [nx, ny] of [[28, 28], [612, 28], [28, 148], [612, 148]]) {
+    ctx.beginPath();
+    ctx.arc(nx, ny, 6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Bold, super legible player name with carved shadow
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const cleanName = String(nameText || 'Hráč').slice(0, 20);
+  ctx.font = 'bold 58px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+  ctx.fillStyle = 'rgba(20,10,4,0.85)';
+  ctx.fillText(cleanName, 323, subText ? 71 : 91);
+  ctx.fillStyle = '#fffdf5';
+  ctx.fillText(cleanName, 320, subText ? 68 : 88);
+
+  if (subText) {
+    ctx.font = 'bold 28px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.fillStyle = 'rgba(20,10,4,0.8)';
+    ctx.fillText(String(subText).slice(0, 26), 322, 132);
+    ctx.fillStyle = '#fde68a';
+    ctx.fillText(String(subText).slice(0, 26), 320, 130);
+  }
+
+  const faceTex = new THREE.CanvasTexture(canvas);
+  faceTex.colorSpace = THREE.SRGBColorSpace;
+  faceTex.anisotropy = 4;
+
+  const woodSideMat = new THREE.MeshStandardMaterial({ color: 0x5c3618, roughness: 0.9 });
+  const frontFaceMat = new THREE.MeshStandardMaterial({
+    map: faceTex,
+    emissive: 0xffffff,
+    emissiveMap: faceTex,
+    emissiveIntensity: 0.28,
+    roughness: 0.78
+  });
+
+  // 3D wooden board (front face is +Z pointing into courtyard)
+  const board = new THREE.Mesh(
+    new THREE.BoxGeometry(3.6, 0.98, 0.16),
+    [woodSideMat, woodSideMat, woodSideMat, woodSideMat, frontFaceMat, woodSideMat]
+  );
+  board.castShadow = true;
+  g.add(board);
+
+  // Two sturdy wooden support posts anchored into the cave arch
+  const postMat = new THREE.MeshStandardMaterial({ color: 0x4b2b12, roughness: 0.92 });
+  for (const px of [-1.25, 1.25]) {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 1.35, 7), postMat);
+    post.position.set(px, -0.95, -0.04);
+    post.castShadow = true;
+    g.add(post);
+  }
+
+  return g;
+}
+
 function makeLabelSprite(text, borderHex = '#38bdf8', bgHex = 'rgba(15,23,42,0.85)') {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
@@ -975,12 +1067,11 @@ export class SurvivalWorld {
               : '#22c55e';
       const sealIcon = isSealed ? '🪨' : '⚠️';
       const icon = occupant.status === 'critical' ? '🚨' : occupant.status === 'warning' ? '⚠️' : sealIcon;
-      const lbl = makeLabelSprite(`${icon} ${occupant.characterName} · D${occupant.daysSurvived}`, border);
-      lbl.position.set(0, this.era === 'prehistoric' ? 4.7 : 6.1, 1.45);
-      lbl.scale.set(4.1, 0.95, 1);
-      g.add(lbl);
+      const sign = makeWoodSignboard(occupant.characterName, `${icon} Deň ${Math.floor(occupant.daysSurvived || 0) + 1}`, border);
+      sign.position.set(0, this.era === 'prehistoric' ? 4.85 : 6.15, 1.55);
+      g.add(sign);
       this.dwellingLabels.push({
-        sprite: lbl,
+        sprite: sign,
         slotIndex,
         wx: Math.cos(pos.angle) * (r + 0.05),
         wz: Math.sin(pos.angle) * (r + 0.05)
