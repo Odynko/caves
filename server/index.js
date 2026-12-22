@@ -7,6 +7,7 @@ import express from 'express';
 import nodemailer from 'nodemailer';
 import { WebSocketServer } from 'ws';
 import { SurvivalStore, SHOP_PRICES, JOB_PAY_PER_CRATE, EVOLVE_DAYS } from './store.js';
+import { NotiChatHub, mountNotiChatRoutes } from './notichat.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
@@ -361,6 +362,41 @@ app.post('/api/action/kill', requireUser, async (req, res) => {
   res.json({ ok: true, record: result.record, user: serializeUser(req.user) });
 });
 
+// ---------- Universal NotiChat API (used by Caves + any future app) ----------
+const notiHub = new NotiChatHub({
+  apiKey: process.env.NOTICHAT_API_KEY || '',
+  onOutgoingMessage: (msg) => {
+    if (msg.channelId === 'caves:courtyard') {
+      broadcast({ type: 'chat', id: 'notichat', sender: msg.sender, text: msg.text, x: 0, z: 0, era: 'prehistoric' }, null, 'prehistoric');
+    } else if (msg.channelId === 'caves:modern') {
+      broadcast({ type: 'chat', id: 'notichat', sender: msg.sender, text: msg.text, x: 0, z: 0, era: 'modern' }, null, 'modern');
+    } else if (msg.channelId.startsWith('caves:player:')) {
+      const targetName = msg.channelId.slice('caves:player:'.length);
+      for (const c of clients.values()) {
+        if (c.name === targetName && c.ws.readyState === 1) {
+          c.ws.send(JSON.stringify({ type: 'chat', id: 'notichat', sender: `${msg.sender} (DM)`, text: msg.text, x: 0, z: 0, era: c.era }));
+        }
+      }
+    }
+  }
+});
+
+function syncCavesNotiContacts() {
+  notiHub.upsertChannel({ id: 'caves:courtyard', appId: 'caves', label: 'Caves — Dvor (Pravek)' });
+  notiHub.upsertChannel({ id: 'caves:modern', appId: 'caves', label: 'Caves — Moderná doba' });
+  for (const u of Object.values(store.db.users || {})) {
+    if (u?.character?.name) {
+      notiHub.upsertChannel({
+        id: `caves:player:${u.character.name}`,
+        appId: 'caves',
+        label: `Caves: ${u.character.name}`
+      });
+    }
+  }
+}
+syncCavesNotiContacts();
+mountNotiChatRoutes(app, notiHub);
+
 // Serve built frontend in production
 if (fs.existsSync(DIST_DIR)) {
   app.use(express.static(DIST_DIR));
@@ -369,10 +405,32 @@ if (fs.existsSync(DIST_DIR)) {
   });
 }
 
-// ---------- WebSocket Real-Time Multiplayer ----------
+// ---------- WebSocket Real-Time Multiplayer + NotiChat Stream ----------
 const server = http.createServer(app);
-const wss = new WebSocketServer({ server, path: '/ws' });
+const wss = new WebSocketServer({ noServer: true });
+const notiWss = new WebSocketServer({ noServer: true });
 const clients = new Map();
+
+server.on('upgrade', (req, socket, head) => {
+  const pathname = new URL(req.url || '/', 'http://localhost').pathname;
+  if (pathname === '/ws/notichat') {
+    if (!notiHub.isAuthorized(req)) {
+      socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+    notiWss.handleUpgrade(req, socket, head, (ws) => {
+      syncCavesNotiContacts();
+      notiHub.attachWebSocketClient(ws);
+    });
+  } else if (pathname === '/ws') {
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      wss.emit('connection', ws, req);
+    });
+  } else {
+    socket.destroy();
+  }
+});
 
 function broadcast(payload, excludeId = null, eraFilter = null) {
   const msg = JSON.stringify(payload);
@@ -475,6 +533,14 @@ wss.on('connection', (ws) => {
         null,
         client.era
       );
+      notiHub.pushMessage({
+        channelId: client.era === 'modern' ? 'caves:modern' : 'caves:courtyard',
+        appId: 'caves',
+        sender: client.name,
+        text,
+        direction: 'in',
+        source: 'caves'
+      }).catch(() => {});
     }
   });
 
