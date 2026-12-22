@@ -60,11 +60,13 @@ export class MultiplayerClient {
     this.ws = null;
     this.id = null;
     this.connected = false;
+    this.takenOver = false;
     this.lastHello = null;
     this.connect();
   }
 
   connect() {
+    this.takenOver = false;
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     const ws = new WebSocket(`${proto}//${location.host}/ws`);
     this.ws = ws;
@@ -101,10 +103,14 @@ export class MultiplayerClient {
         this.handlers.onTrade?.(msg);
       } else if (msg.type === 'character_died') {
         this.handlers.onDied?.(msg.record);
+      } else if (msg.type === 'session_taken_over') {
+        this.takenOver = true;
+        this.handlers.onTakenOver?.();
       }
     };
-    ws.onclose = () => {
+    ws.onclose = (ev) => {
       this.connected = false;
+      if (this.takenOver || ev.code === 4001) return;
       setTimeout(() => this.connect(), 2500);
     };
   }

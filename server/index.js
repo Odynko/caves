@@ -503,11 +503,30 @@ wss.on('connection', (ws) => {
       client.y = Number.isFinite(Number(data.y)) ? Number(data.y) : (client.isSpectator ? 1.5 : 0);
       client.z = Number(data.z) || 0;
       client.yaw = Number(data.yaw) || 0;
+
+      // Enforce strictly ONE live avatar per account across all browsers/devices
+      if (client.email) {
+        for (const [otherId, other] of [...clients.entries()]) {
+          if (otherId !== id && other.email === client.email) {
+            clients.delete(otherId);
+            broadcast({ type: 'player_leave', id: otherId }, otherId);
+            try {
+              if (other.ws.readyState === 1) {
+                other.ws.send(JSON.stringify({ type: 'session_taken_over' }));
+              }
+              other.ws.close(4001, 'taken_over');
+            } catch {
+              // ignore
+            }
+          }
+        }
+      }
+
       ws.send(
         JSON.stringify({
           type: 'players_list',
           players: [...clients.values()]
-            .filter((c) => c.id !== id && c.era === client.era)
+            .filter((c) => c.id !== id && c.era === client.era && (!client.email || c.email !== client.email))
             .map(pubPlayer)
         })
       );

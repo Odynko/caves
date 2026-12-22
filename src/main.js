@@ -957,6 +957,7 @@ const mp = new MultiplayerClient({
   onPlayers(list) {
     clearRemoteAvatars();
     for (const p of list) {
+      if (currentUser?.email && p.email && p.email === currentUser.email) continue;
       const mesh = makeAvatarMesh(p.name, Boolean(p.isSpectator));
       mesh.position.set(p.x || 0, p.isSpectator ? (p.y || 1.6) : 0, p.z || 0);
       remoteAvatars.set(p.id, { ...p, mesh });
@@ -964,6 +965,15 @@ const mp = new MultiplayerClient({
     updateOnlineCount();
   },
   onJoin(p) {
+    if (currentUser?.email && p.email && p.email === currentUser.email) return;
+    if (p.email) {
+      for (const [oldId, av] of [...remoteAvatars.entries()]) {
+        if (av.email === p.email) {
+          scene.remove(av.mesh);
+          remoteAvatars.delete(oldId);
+        }
+      }
+    }
     if (remoteAvatars.has(p.id)) {
       scene.remove(remoteAvatars.get(p.id).mesh);
       remoteAvatars.delete(p.id);
@@ -972,6 +982,10 @@ const mp = new MultiplayerClient({
     mesh.position.set(p.x || 0, p.isSpectator ? (p.y || 1.6) : 0, p.z || 0);
     remoteAvatars.set(p.id, { ...p, mesh });
     updateOnlineCount();
+  },
+  onTakenOver() {
+    clearRemoteAvatars();
+    addActivity('⚠️ Tvoja postava bola prevzatá v inom prehliadači. Obnov stránku, ak chceš pokračovať tu.');
   },
   onMove(m) {
     const av = remoteAvatars.get(m.id);
