@@ -20,7 +20,7 @@ import {
   apiKillPlayer,
   MultiplayerClient
 } from './net.js';
-import { SurvivalWorld, getSlotPosition } from './world.js';
+import { SurvivalWorld, getSlotPosition, MODERN_ZONES, RESOURCE_POSITIONS } from './world.js';
 
 document.title = t('pageTitle');
 
@@ -34,11 +34,12 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.08;
+renderer.toneMappingExposure = 1.32;
 root.appendChild(renderer.domElement);
 
-scene.add(new THREE.HemisphereLight(0xbfe3ff, 0x6b5a42, 0.72));
-const sun = new THREE.DirectionalLight(0xfff1d6, 1.35);
+scene.add(new THREE.AmbientLight(0xfff4e0, 0.34));
+scene.add(new THREE.HemisphereLight(0xdff2ff, 0x9c886c, 1.08));
+const sun = new THREE.DirectionalLight(0xfff6e5, 1.65);
 sun.position.set(28, 42, 22);
 sun.castShadow = true;
 sun.shadow.mapSize.width = 2048;
@@ -172,6 +173,8 @@ const elFoodBadge = document.getElementById('food-badge');
 const elMoneyBadge = document.getElementById('money-badge');
 const btnEvolve = document.getElementById('btn-evolve');
 const elEvolveHint = document.getElementById('evolve-hint');
+const btnMap = document.getElementById('btn-map');
+const elMapCanvas = document.getElementById('modern-map-canvas');
 const btnHistory = document.getElementById('btn-history');
 const btnAuth = document.getElementById('btn-auth');
 const elInvBar = document.getElementById('inv-bar');
@@ -216,10 +219,14 @@ const elOnlineCount = document.getElementById('online-count');
 function applyStaticLabels() {
   document.getElementById('chat-title').textContent = t('chatTitle');
   elChatInput.placeholder = t('chatPlaceholder');
+  btnMap.textContent = t('mapBtn');
   btnHistory.textContent = t('historyBtn');
   btnAuth.textContent = t('loginBtn');
   document.getElementById('auth-title').textContent = t('welcomeTitle');
   document.getElementById('auth-sub').textContent = t('welcomeSub');
+  document.getElementById('auth-evolve-banner').textContent = t('preloginBanner');
+  document.getElementById('map-title').textContent = t('mapTitle');
+  document.getElementById('map-hint').textContent = t('mapHint');
   document.getElementById('lbl-email').textContent = t('emailLabel');
   document.getElementById('input-email').placeholder = t('emailPlaceholder');
   document.getElementById('btn-send-code').textContent = t('sendCodeBtn');
@@ -319,6 +326,7 @@ function updateHud() {
     elFoodBadge.textContent = `${t('foodLabel')} —`;
     elMoneyBadge.classList.add('hidden');
     btnEvolve.classList.add('hidden');
+    btnMap.classList.add('hidden');
     elEvolveHint.textContent = '';
     elInvBar.classList.add('hidden');
     return;
@@ -341,15 +349,17 @@ function updateHud() {
     elMoneyBadge.classList.remove('hidden');
     elMoneyBadge.textContent = `${t('moneyLabel')} $${c.money || 0}`;
     btnEvolve.classList.add('hidden');
+    btnMap.classList.remove('hidden');
     elEvolveHint.textContent = '';
   } else {
     elMoneyBadge.classList.add('hidden');
+    btnMap.classList.add('hidden');
     if (c.canEvolve) {
       btnEvolve.classList.remove('hidden');
       elEvolveHint.textContent = '';
     } else {
       btnEvolve.classList.add('hidden');
-      const left = Math.max(0.1, (c.evolveDaysRequired || 7) - (c.daysSurvived || 0)).toFixed(1);
+      const left = Math.max(0.1, (c.evolveDaysRequired || 6) - (c.daysSurvived || 0)).toFixed(1);
       elEvolveHint.textContent = t('evolveProgress', { left });
     }
   }
@@ -715,6 +725,111 @@ async function doRescue(targetEmail, targetName, itemType) {
 
 // ---------- Button Handlers ----------
 btnAuth.addEventListener('click', showAuthModal);
+// ---------- Modern Era Interactive Map & Teleport ----------
+function drawModernMap() {
+  if (!elMapCanvas) return;
+  const ctx = elMapCanvas.getContext('2d');
+  const W = elMapCanvas.width;
+  const H = elMapCanvas.height;
+  const cx = W / 2;
+  const cy = H / 2;
+  const R = world.courtyardRadius;
+  const scale = (W * 0.41) / (R + 2.5);
+
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(0, 0, W, H);
+
+  // Courtyard asphalt circle
+  ctx.beginPath();
+  ctx.arc(cx, cy, R * scale, 0, Math.PI * 2);
+  ctx.fillStyle = '#1e293b';
+  ctx.fill();
+  ctx.strokeStyle = '#475569';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  const toPx = (wx, wz) => ({ x: cx + wx * scale, y: cy + wz * scale });
+
+  // Apartments around the ring
+  for (let s = 0; s < world.slotCount; s++) {
+    const pos = getSlotPosition(s, world.slotCount, R);
+    const p = toPx(pos.doorX, pos.doorZ);
+    const occ = world.dwellingsBySlot.get(s);
+    const isMine = occ && currentUser?.email && occ.ownerEmail === currentUser.email;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, isMine ? 6 : 4, 0, Math.PI * 2);
+    ctx.fillStyle = isMine ? '#38bdf8' : occ ? '#22c55e' : '#334155';
+    ctx.fill();
+    if (occ) {
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = '10px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(occ.characterName.slice(0, 10), p.x, p.y - 8);
+    }
+  }
+
+  // Modern landmarks: Shop, Depot, Drop-off, Barrels
+  const drawPin = (wx, wz, color, label) => {
+    const p = toPx(wx, wz);
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, 6, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = 'bold 10px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(label, p.x, p.y - 9);
+  };
+  drawPin(MODERN_ZONES.shop.x, MODERN_ZONES.shop.z, '#f59e0b', '🏪 Obchod');
+  drawPin(MODERN_ZONES.depot.x, MODERN_ZONES.depot.z, '#38bdf8', '📦 Sklad');
+  drawPin(MODERN_ZONES.dropoff.x, MODERN_ZONES.dropoff.z, '#facc15', '🏁 Rampa');
+  for (const bid of ['barrel-1', 'barrel-2', 'barrel-3', 'barrel-4']) {
+    const bp = RESOURCE_POSITIONS[bid];
+    if (bp) drawPin(bp.x, bp.z, '#94a3b8', '🛢️');
+  }
+
+  // Player marker
+  const me = toPx(player.x, player.z);
+  ctx.beginPath();
+  ctx.arc(me.x, me.y, 5.5, 0, Math.PI * 2);
+  ctx.fillStyle = '#ef4444';
+  ctx.fill();
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+}
+
+btnMap?.addEventListener('click', () => {
+  if (world.era !== 'modern') return;
+  openModal('modal-map');
+  drawModernMap();
+});
+
+elMapCanvas?.addEventListener('click', (e) => {
+  if (world.era !== 'modern') return;
+  const rect = elMapCanvas.getBoundingClientRect();
+  const px = ((e.clientX - rect.left) / rect.width) * elMapCanvas.width;
+  const py = ((e.clientY - rect.top) / rect.height) * elMapCanvas.height;
+  const cx = elMapCanvas.width / 2;
+  const cy = elMapCanvas.height / 2;
+  const R = world.courtyardRadius;
+  const scale = (elMapCanvas.width * 0.41) / (R + 2.5);
+  let wx = (px - cx) / scale;
+  let wz = (py - cy) / scale;
+  const d = Math.hypot(wx, wz);
+  if (d > R - 1.8) {
+    wx = (wx / d) * (R - 1.8);
+    wz = (wz / d) * (R - 1.8);
+  }
+  const safe = world.resolveMovement(0, 0, wx, wz, 0.5, false);
+  player.x = safe.x;
+  player.z = safe.z;
+  mp.sendMove(player.x, player.z, player.yaw, player.y);
+  closeAllModals();
+  addActivity(t('mapTeleported'));
+});
+
 btnHistory.addEventListener('click', openHistoryModal);
 
 btnDrinkInv.addEventListener('click', async () => {
@@ -1140,6 +1255,7 @@ function animate(now) {
   }
 
   world.animate(sec);
+  world.updateLabelVisibility(camera);
 
   // Check proximity to interactive courtyard zones
   const nearest = world.findNearestZone(player.x, player.z);

@@ -649,6 +649,7 @@ export class SurvivalWorld {
     this.beacons = [];
     this.flames = [];
     this.torchLights = [];
+    this.dwellingLabels = [];
     this.dwellingsBySlot = new Map();
     this.circleColliders = [];
 
@@ -716,16 +717,16 @@ export class SurvivalWorld {
       const rockMat = new THREE.MeshStandardMaterial({
         map: tex.rockTex,
         bumpMap: tex.rockBump,
-        bumpScale: 0.3,
-        color: isMine ? 0x9b896e : 0x7c7165,
-        roughness: 0.94
+        bumpScale: 0.25,
+        color: isMine ? 0xbca686 : 0xa09282,
+        roughness: 0.9
       });
       const innerRockMat = new THREE.MeshStandardMaterial({
         map: tex.rockTex,
         bumpMap: tex.rockBump,
-        bumpScale: 0.28,
-        color: 0x6b5d4e,
-        roughness: 0.95
+        bumpScale: 0.22,
+        color: 0x9b8873,
+        roughness: 0.92
       });
 
       // Sculpted rocky cave mouth pillars & arch
@@ -772,7 +773,7 @@ export class SurvivalWorld {
 
       const floor = new THREE.Mesh(
         new THREE.PlaneGeometry(3.8, 4.4),
-        new THREE.MeshStandardMaterial({ map: tex.rockTex, color: 0x5c5044, roughness: 0.96 })
+        new THREE.MeshStandardMaterial({ map: tex.rockTex, color: 0x8a7966, roughness: 0.92 })
       );
       floor.rotation.x = -Math.PI / 2;
       floor.position.set(0, 0.03, -1.2);
@@ -829,12 +830,12 @@ export class SurvivalWorld {
         torchG.add(tFlame);
         this.flames.push(tFlame);
 
-        // Warm flickering torch point light inside the cave (especially for own cave or any occupied cave)
+        // Warm flickering torch point light inside the cave (brighter so sealed cave is clearly lit!)
         if (isMine || slotIndex < 8) {
-          const tLight = new THREE.PointLight(0xff9c3b, isMine ? 3.2 : 1.8, 9.0, 1.5);
+          const tLight = new THREE.PointLight(0xffb259, isMine ? 4.4 : 2.6, 12.0, 1.35);
           tLight.position.set(-0.28, 0.48, 0);
           torchG.add(tLight);
-          this.torchLights.push({ light: tLight, base: isMine ? 3.2 : 1.8, phase: slotIndex * 1.7 });
+          this.torchLights.push({ light: tLight, base: isMine ? 4.4 : 2.6, phase: slotIndex * 1.7 });
         }
         g.add(torchG);
 
@@ -975,8 +976,15 @@ export class SurvivalWorld {
       const sealIcon = isSealed ? '🪨' : '⚠️';
       const icon = occupant.status === 'critical' ? '🚨' : occupant.status === 'warning' ? '⚠️' : sealIcon;
       const lbl = makeLabelSprite(`${icon} ${occupant.characterName} · D${occupant.daysSurvived}`, border);
-      lbl.position.set(0, this.era === 'prehistoric' ? 4.85 : 6.2, 1.4);
+      lbl.position.set(0, this.era === 'prehistoric' ? 4.7 : 6.1, 1.45);
+      lbl.scale.set(4.1, 0.95, 1);
       g.add(lbl);
+      this.dwellingLabels.push({
+        sprite: lbl,
+        slotIndex,
+        wx: Math.cos(pos.angle) * (r + 0.05),
+        wz: Math.sin(pos.angle) * (r + 0.05)
+      });
 
       // Distress beacon for 3B friend rescue
       if (occupant.status === 'critical' || occupant.status === 'warning') {
@@ -1247,6 +1255,31 @@ export class SurvivalWorld {
       }
     }
     return best;
+  }
+
+  updateLabelVisibility(camera) {
+    if (!this.dwellingLabels?.length || !camera) return;
+    const camPos = camera.position;
+    const camDir = new THREE.Vector3();
+    camera.getWorldDirection(camDir);
+    const camDistFromCenter = Math.hypot(camPos.x, camPos.z);
+    const insidePerimeter = camDistFromCenter > this.courtyardRadius + 0.25;
+    for (const item of this.dwellingLabels) {
+      const dx = item.wx - camPos.x;
+      const dz = item.wz - camPos.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 48 || dist < 1.2) {
+        item.sprite.visible = false;
+        continue;
+      }
+      const dot = (dx * camDir.x + dz * camDir.z) / dist;
+      // Visible only when in camera field of view (and not hidden behind cave walls when inside a sealed cave)
+      if (insidePerimeter && dist > 6.5) {
+        item.sprite.visible = false;
+      } else {
+        item.sprite.visible = dot > 0.28;
+      }
+    }
   }
 
   animate(t) {

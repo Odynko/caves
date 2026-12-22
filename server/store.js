@@ -5,7 +5,7 @@ import crypto from 'crypto';
 export const WATER_DEADLINE_MS = 24 * 60 * 60 * 1000; // 24 hours
 export const FOOD_DEADLINE_MS = 48 * 60 * 60 * 1000;  // 48 hours
 export const SESSION_TTL_MS = 5 * 60 * 60 * 1000;     // 5 hours
-export const EVOLVE_DAYS = Math.max(1, Number(process.env.EVOLVE_DAYS) || 7);
+export const EVOLVE_DAYS = Math.max(1, Number(process.env.EVOLVE_DAYS) || 6);
 export const MIN_RING_SLOTS = 8;
 export const SLOT_ARC_METERS = 6.8;
 

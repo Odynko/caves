@@ -31,6 +31,7 @@
         <button id="btn-eat-inv" class="inv-btn" disabled>🍖 0</button>
       </div>
       <div class="hud-row" style="margin-top:6px;">
+        <button id="btn-map" class="hud-btn accent hidden">🗺️</button>
         <button id="btn-history" class="hud-btn">📜</button>
         <button id="btn-auth" class="hud-btn">🔑</button>
       </div>
@@ -75,6 +76,7 @@
           <button class="modal-close" data-close="modal-auth">✕</button>
         </div>
         <p id="auth-sub" class="modal-sub"></p>
+        <div id="auth-evolve-banner" class="evolve-banner"></div>
         <div id="auth-logged-out">
           <label id="lbl-email" for="input-email"></label>
           <input id="input-email" type="email" autocomplete="email" />
@@ -136,6 +138,18 @@
         </div>
         <button id="btn-trade-send" class="primary-btn" style="width:100%;margin-top:12px;"></button>
         <p id="trade-feedback" class="feedback"></p>
+      </div>
+    </div>
+
+    <!-- Modern Era Map & Teleport Modal -->
+    <div id="modal-map" class="modal hidden">
+      <div class="modal-card">
+        <div class="modal-head">
+          <h2 id="map-title">🗺️ Mapa & Teleport</h2>
+          <button class="modal-close" data-close="modal-map">✕</button>
+        </div>
+        <p id="map-hint" class="modal-sub"></p>
+        <canvas id="modern-map-canvas" width="320" height="320"></canvas>
       </div>
     </div>
 

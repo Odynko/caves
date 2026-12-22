@@ -375,6 +375,30 @@ html, body {
   cursor: pointer;
 }
 
+.evolve-banner {
+  margin: 8px 0 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, rgba(2, 132, 199, 0.24), rgba(217, 119, 6, 0.22));
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  color: #e0f2fe;
+  font-size: 13px;
+  line-height: 1.4;
+  font-weight: 500;
+}
+
+#modern-map-canvas {
+  display: block;
+  width: 100%;
+  max-width: 320px;
+  height: auto;
+  margin: 6px auto 2px;
+  border-radius: 14px;
+  background: #0b1220;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  cursor: crosshair;
+}
+
 .modal-sub {
   font-size: 13px;
   color: #cbd5e1;
